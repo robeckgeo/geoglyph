@@ -28,6 +28,8 @@ DEGREES = {"slope": (0.0, 40.0), "aspect": (0.0, 360.0)}
 #: Heights that count more often than this in the shading are shrunk first and shaded then, as a GIS does on the screen.
 #: The slopes between single posts, exaggerated that much, would all be black or white and turn mountains dark gray.
 STRONG = 2.0
+#: Directions fade to white where the ground is flatter than this many degrees, as steep as the shading shows it.
+PALE = 3.0
 #: A sea whose posts lie above this many meters has a surface only, and no depths to show.
 SHALLOW = -10.0
 #: Dry land is a basin, with colors of its own, where it lies below this many meters. A polder does not.
@@ -62,7 +64,9 @@ class Painter:
         table: For pictures made of numbered colors: the color behind each number. Otherwise None.
         clear: The number that is transparent in such a picture.
         ramp: The ramp in use, in the units of the values. None if the style has none.
+        ramp_low: Where the ramp starts, before a discrete style takes the colors at round numbers from it.
         marks: The values that the legend names. In a discrete style each of them has one color of the ramp.
+        depths: The depths of the sea that it names, in meters from shallow to deep. Only terrain has some.
         own_stops: The ramp stands at the values that it names itself.
         stretched: The ramp is laid over the values in this raster.
         may_be_clear: Whether any part of the picture can be transparent.
@@ -74,8 +78,10 @@ class Painter:
         self.table: list[RGBA] | None = None
         self.clear = 255
         self.ramp: Ramp | None = None
+        self.ramp_low = 0.0
         self.marks: list[float] = []
         self.own_stops = self.stretched = False
+        self.depths: list[float] = []
         self.palette: Palette | None = None
         self.may_be_clear = survey.voids > 0
 
@@ -132,6 +138,7 @@ class Painter:
             turn: A height at which the ramp changes from one set of colors to another.
         """
         ramp, discrete = self.ramp, self.style.discrete
+        self.ramp_low = ramp.values[0]
         if ramp.steps:  # its colors are apart already
             return
         low, high, own = ramp.values[0], ramp.values[-1], places(ramp.values)
@@ -172,7 +179,7 @@ class Painter:
 
 
 class ClassPainter(Painter):
-    """Codes, each in its own color. Never averaged."""
+    """Codes, each in its own color. A pixel shows one of them, and never a mean."""
 
     def __init__(self, style: Style, source: Source, survey: Survey):
         super().__init__(style, survey)
@@ -206,15 +213,22 @@ class ClassPainter(Painter):
             self._unlisted = len(order)
 
     def measure(self, strip: Strip) -> Parts:
-        raw = strip.nearest(strip.raw)
-        if self._lookup is not None:
-            number = self._lookup[raw.astype(np.intp) - self._lowest]
+        if strip.shrinker.by_majority:
+            number = strip.shrinker.most(self._numbered(strip.raw), strip.block, strip.valid)
+            seen = None if strip.valid is None else strip.valid_share >= 0.5
         else:
-            at = np.minimum(np.searchsorted(self._codes, raw), self._unlisted - 1)
-            number = self._numbers[np.where(self._codes[at] == raw, at, self._unlisted)]
-        if strip.valid is not None:
-            number[~strip.nearest(strip.valid)] = self.clear
+            number = self._numbered(strip.nearest(strip.raw))
+            seen = None if strip.valid is None else strip.nearest(strip.valid)
+        if seen is not None:
+            number[~seen] = self.clear
         return {"number": number}
+
+    def _numbered(self, raw: np.ndarray) -> np.ndarray:
+        """The number of each code's color."""
+        if self._lookup is not None:
+            return self._lookup[raw.astype(np.intp) - self._lowest]
+        at = np.minimum(np.searchsorted(self._codes, raw), self._unlisted - 1)
+        return self._numbers[np.where(self._codes[at] == raw, at, self._unlisted)]
 
     def paint(self, parts: Parts, grid: Grid) -> np.ndarray:
         return parts["number"]
@@ -284,24 +298,32 @@ class TerrainPainter(Painter):
         self._late = {style.field} & {"slope", "aspect"} if style.derive_at == "preview" else set()
         if style.shade and (style.derive_at == "preview" or light.z_factor > STRONG):
             self._late.add("shade")
+        heights, all_low = survey.sample * np.float32(source.meters), style.water == "all"
+        seabed = np.concatenate([survey.sea_sample, heights[heights <= sea_level] if all_low else heights[:0]])
+        deep = float(np.percentile(seabed, 1)) - self.sea_surface if self.has_sea and seabed.size else 0.0
         fitted = False
         if style.colors is not None:
-            heights = survey.sample * np.float32(source.meters)
-            all_low = style.water == "all"
             self._lay_ramp(heights[heights > sea_level] if all_low else heights, value_range)
             if all_low and not style.holds_sea and self.ramp.values[0] < sea_level < self.ramp.values[-1]:
                 self.ramp = self.ramp.part(sea_level, above=True)  # there is no land below
             basin = self.stretched and not all_low and self._set_off_basin(heights)
-            if self.stretched:
-                low = heights[heights <= sea_level] if all_low else heights[:0]
-                fitted = self._fit_sea(np.concatenate([survey.sea_sample, low]) - self.sea_surface)
+            fitted = self.stretched and self._fit_sea(deep)
             self._pick_marks(0.0 if basin else None)
-        #: The depths that the legend lists, in meters, from shallow to deep. Empty for a surface without depths, and
-        #: where the ramp of the land has the colors of the sea in it, because then its own numbers name them.
-        self.depths: list[float] = []
-        if self.has_sea and len(self.sea_ramp.values) > 1:
-            lowest = survey.low * source.meters if style.water == "all" else survey.sea_low
-            self._pick_depths(lowest - self.sea_surface, fitted)
+        first = self.sea_ramp.values[-2] if len(self.sea_ramp.values) > 1 else -math.inf
+        #: Whether the raster holds the depths of the sea, so that the seabed is drawn. Otherwise it has only a surface,
+        #: and that is a mask: one flat color without shading.
+        self.has_depths = self.has_sea and deep <= max(SHALLOW, first)
+        self.by_depth = self.has_depths and math.isfinite(first)
+        #: The lowest post of the sea, in meters from its surface.
+        self.sea_floor = (survey.low * source.meters if all_low else survey.sea_low) - self.sea_surface
+        self.depths = self._pick_depths(fitted) if self.by_depth else []
+        if style.holds_sea and self.own_stops:
+            self.depths = []  # the numbers of the ramp itself name them
+        else:  # a discrete style can be left with the color of the surface alone
+            self.by_depth = bool(self.depths)
+        #: The share of the posts that is sea, of those outside the user's own water. Estimated from the survey's sample
+        #: where it goes by height alone.
+        self.sea_share = seabed.size / max(1, heights.size + survey.sea_sample.size)
 
     def _set_off_basin(self, heights: np.ndarray) -> bool:
         """Starts the colors of the land at 0 m, over those that the ramp has for dry land below, if there is some.
@@ -316,36 +338,33 @@ class TerrainPainter(Painter):
         self.ramp = replace(land, values=dry.values[:-1] + land.values, colors=dry.colors[:-1] + land.colors)
         return True
 
-    def _fit_sea(self, depths: np.ndarray) -> bool:
+    def _fit_sea(self, deep: float) -> bool:
         """Lays the colors of the sea over the depths in this raster, if those are smaller than the ramp's own.
 
-        The deepest hundredth gets the lower half of the ramp. So an ocean keeps the depths that the ramp names, and
-        a shallow sea shows its channels too. Water without depths keeps the one color of its surface.
+        The deepest hundredth, which starts at `deep`, gets the lower half of the ramp. So an ocean keeps the depths
+        that the ramp names, and a shallow sea shows its channels too.
         """
-        ramp = self.sea_ramp
-        deep = float(np.percentile(depths, 1)) if depths.size else 0.0
-        low = 2 * min(deep, -LEAST_DEPTH)
+        ramp, low = self.sea_ramp, 2 * min(deep, -LEAST_DEPTH)
         if deep > SHALLOW or low <= ramp.values[0]:
             return False
         self.sea_ramp = ramp.between(low, ramp.values[-1])
         return True
 
-    def _pick_depths(self, lowest: float, fitted: bool) -> None:
-        """Picks the depths that the legend lists. A discrete style keeps only their colors and that of the surface."""
-        ramp = self.sea_ramp
-        discrete = self.style.discrete and not ramp.steps
+    def _pick_depths(self, fitted: bool) -> list[float]:
+        """Picks the depths that the legend names. A discrete style keeps only their colors and that of the surface."""
+        ramp, floor = self.sea_ramp, self.sea_floor
+        stops = list(ramp.values)
         if fitted:  # its own depths are not round any more
-            stops = [-depth for depth in reversed(round_depths(-lowest))] + [ramp.values[-1]]
-        else:
-            stops = list(ramp.values)
-        reached = stops  # by the raster: where a color starts, or for a discrete one where its share starts
-        if discrete:
+            stops = [-depth for depth in reversed(round_depths(-floor))] + stops[-1:]
+        if self.style.discrete and not ramp.steps:
             self.sea_ramp = ramp.discrete(stops)
-            reached = [*self.sea_ramp.values[1:], 0.0]
-        if lowest <= SHALLOW and not (self.style.holds_sea and self.own_stops):
-            self.depths = [-stop for stop, start in zip(stops, reached) if stop < 0 and lowest <= start][::-1]
-            if not self.depths and not discrete:
-                self.depths = [-lowest]
+        if self.sea_ramp.steps:  # those whose share of the depths the raster reaches
+            named = [stop for stop, end in zip(stops, [*self.sea_ramp.values[1:], 0.0]) if floor <= end]
+        else:  # down to the lowest post, in whole meters, without a stop that is nearly as deep
+            end = max(floor, ramp.values[0])
+            end = float(round(end)) if end <= SHALLOW else end
+            named = [end, *(stop for stop in stops if stop > 0.9 * end)]
+        return [-stop for stop in reversed(named) if stop < 0]
 
     @property
     def water_color(self) -> RGBA:
@@ -355,21 +374,21 @@ class TerrainPainter(Painter):
     def measure(self, strip: Strip) -> Parts:
         style, parts = self.style, {"valid": strip.valid_share}
         late = set() if strip.shrinker.identity else self._late  # at full resolution there is nothing to wait for
-        by_height = style.field == "elevation" or (self.has_sea and len(self.sea_ramp.values) > 1)
+        by_height = style.field == "elevation" or self.by_depth
         if late or by_height:
             parts["elevation"] = strip.mean("elevation")
         if style.field == "slope" and "slope" not in late:
             parts["slope"] = strip.mean("slope")
         if style.field == "aspect" and "aspect" not in late:
-            parts["aspect"] = strip.nearest(strip.aspect)
+            parts["aspect"], parts["slope"] = strip.nearest(strip.aspect), strip.nearest(strip.slope)
         if style.shade and "shade" not in late:
             parts["shade"] = strip.mean(style.shade)
         if self.has_sea:
-            parts["sea"] = _as_share(strip.sea_share(self.sea_rule))
+            parts["sea"] = self._as_share(strip.sea_share(self.sea_rule))
             if by_height and not strip.shrinker.identity:  # at full resolution no pixel holds both
                 parts["land"], parts["depth"] = strip.heights_apart(self.sea_rule)
         if self.has_own_water:
-            parts["own"] = _as_share(strip.share(strip.own_water))
+            parts["own"] = self._as_share(strip.share(strip.own_water))
         return parts
 
     def paint(self, parts: Parts, grid: Grid) -> np.ndarray:
@@ -381,27 +400,43 @@ class TerrainPainter(Painter):
         out = np.empty((4, *shape), np.uint8)
         shade = parts["shade"] / 255 if style.shade else None
         level = self.light.level_ground(style.shade) / 255 if style.shade else 1.0
-        # Level water keeps its color, and an uneven surface shows. Water never gets lighter than level.
-        water_shade = None if shade is None else np.minimum(1, shade / level)
         sea, own = parts.get("sea"), parts.get("own")
-        depth = parts.get("depth", parts.get("elevation"))
+        depth = parts.get("depth", parts.get("elevation")) if self.by_depth else None
         measured = parts.get("land" if style.field == "elevation" and "land" in parts else style.field)
+        strength = self._strength(parts) if style.field == "aspect" else None
         for c in range(3):
             color = np.full(shape, 255, np.float32) if self.ramp is None else self.ramp.channel(measured, c)
-            if style.field == "aspect":
-                color = np.where(measured < 0, 255, color)
+            if strength is not None:
+                color = 255 + (color - 255) * strength
             if shade is not None:
                 color = color * shade
+            surface = float(self.water_color[c])
             if sea is not None:
-                blue = float(self.water_color[c])
-                if depth is not None:
-                    blue = self.sea_ramp.channel(depth - self.sea_surface, c)
-                color = _over(color, blue, sea, water_shade)
-            if own is not None:  # without shading, so that noise on the water does not show
-                color = _over(color, float(self.water_color[c]), own, None)
+                blue = surface if depth is None else self.sea_ramp.channel(depth - self.sea_surface, c)
+                if shade is not None and self.has_depths:  # the seabed. A mere surface stays flat, and hides its noise.
+                    blue = _shaded(blue, shade, level)
+                color = _over(color, blue, sea)
+            if own is not None:
+                color = _over(color, surface, own)
             out[c] = _to_byte(color)
         out[3] = _alpha(shape, valid, None, None if self.ramp is None else self.ramp.channel(measured, 3))
         return out
+
+    def _as_share(self, share: np.ndarray | None) -> np.ndarray | None:
+        """A share between 0 and 1, which the filters can miss a little. Where colors are kept apart, all or nothing."""
+        if share is None:
+            return None
+        return (share >= 0.5).astype(np.float32) if self.colors_apart else np.clip(share, 0, 1)
+
+    def _strength(self, parts: Parts) -> np.ndarray:
+        """How strong the color of a direction is: from none on level ground to all of it at PALE degrees.
+
+        Slopes count as steep as the shading shows them, because they get gentler with every step to a smaller scale.
+        """
+        strength = np.clip(parts["slope"] * self.light.z_factor / PALE, 0, 1)
+        if self.colors_apart:  # a direction, or level
+            strength = np.round(strength)
+        return np.where(parts["aspect"] < 0, 0, strength)
 
     def _derived(self, elevation: np.ndarray, valid: np.ndarray | None, grid: Grid) -> Parts:
         """Slope, direction and shading from heights that are already at the size of the output."""
@@ -413,14 +448,15 @@ class TerrainPainter(Painter):
         return parts
 
 
-def _as_share(share: np.ndarray | None) -> np.ndarray | None:
-    """A share between 0 and 1. The filters for shrinking can go a little beyond that."""
-    return None if share is None else np.clip(share, 0, 1)
+def _over(below: np.ndarray, color, share: np.ndarray) -> np.ndarray:
+    """A color laid over another where `share` says so."""
+    return below * (1 - share) + color * share
 
 
-def _over(below: np.ndarray, color, share: np.ndarray, shade: np.ndarray | None) -> np.ndarray:
-    """A color laid over another where `share` says so, under its own shading."""
-    return below * (1 - share) + (color if shade is None else color * shade) * share
+def _shaded(color, shade: np.ndarray, level: float) -> np.ndarray:
+    """A color that stays as it is on level ground, darkens in the shade, and gets lighter where more light falls."""
+    dark = color * np.minimum(1, shade / level)
+    return dark if level == 1 else dark + (255 - color) * np.maximum(0, (shade - level) / (1 - level))
 
 
 def _to_byte(values: np.ndarray) -> np.ndarray:

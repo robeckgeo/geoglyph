@@ -13,9 +13,9 @@ from urllib.parse import quote
 
 import jinja2
 
-from .color import parse_color
+from .color import parse_color, to_hex
 from .grid import KmlBox
-from .legend import COMPASS_LETTERS, LEVEL_IS_WHITE, Legend
+from .legend import COMPASS_LETTERS, FADES_TO_WHITE, SEA_TITLE, Legend, color_strength
 
 #: Cells across the wheel of blended directions in a balloon.
 WHEEL_CELLS = 21
@@ -135,7 +135,8 @@ def balloon(
         info=[(key, value) for key, value in rows.items() if key.lower() != "classification"],
         marking=marking_for(marking),
         compass=_compass(legend.compass),
-        level_is_white=LEVEL_IS_WHITE,
+        fades=FADES_TO_WHITE,
+        sea_title=SEA_TITLE,
         ink=_ink,
     )
 
@@ -158,8 +159,9 @@ def _compass(colors: Sequence[str]) -> list[list[tuple[str, str]]]:
             east, north = col - middle, middle - row
             share = math.atan2(east, north) / (2 * math.pi)
             away = math.hypot(east, north) / (WHEEL_CELLS / 2)
-            color = colors[round(share * len(colors)) % len(colors)]
-            rows[-1].append(("" if away > 1 else "#FFFFFF" if away < 0.34 else color, ""))
+            color, strength = parse_color(colors[round(share * len(colors)) % len(colors)]), color_strength(away)
+            mixed = (round(255 + (part - 255) * strength) for part in color[:3])
+            rows[-1].append(("" if away > 1 else to_hex((*mixed, 255)), ""))
     return rows
 
 

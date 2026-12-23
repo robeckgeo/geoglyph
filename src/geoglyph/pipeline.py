@@ -114,6 +114,10 @@ class Strip:
         return ground_gradient(self.elevation, self.valid, self.source.grid, self.block.start, self.block.stop)
 
     @cached_property
+    def slope(self) -> np.ndarray:
+        return slope_degrees(*self._gradient)
+
+    @cached_property
     def aspect(self) -> np.ndarray:
         return facing(*self._gradient)
 
@@ -141,10 +145,8 @@ class Strip:
     def mean(self, name: str) -> np.ndarray:
         """The mean over each output pixel of "values", "elevation", "slope" or a shading, voids left out."""
         if name not in self._means:
-            if name in ("values", "elevation"):
+            if name in ("values", "elevation", "slope"):
                 data = getattr(self, name)
-            elif name == "slope":
-                data = slope_degrees(*self._gradient)
             else:
                 data = self.light.shade(name, *self._gradient)
             self._means[name] = self.mean_where(data, self.valid, self.valid_share)
@@ -237,6 +239,7 @@ class Survey:
         posts: Number of posts.
         voids: Number of posts without data.
         low, high: Smallest and largest value, in the raster's own unit.
+        land_low: Smallest value that is no water, in the same unit. Infinite if there is only water.
         sample: Values of up to about a million evenly spaced posts, without voids and water.
         sea: Number of sea posts.
         sea_low: Lowest sea post in meters.
@@ -250,6 +253,7 @@ class Survey:
     voids: int = 0
     low: float = math.inf
     high: float = -math.inf
+    land_low: float = math.inf
     sample: np.ndarray = field(default_factory=lambda: np.empty(0, np.float32))
     sea: int = 0
     sea_low: float = 0.0
@@ -293,6 +297,7 @@ def look_over(source: Source, waters: Waters) -> Survey:
             water |= sea
         found["water"] = int(water.sum())
         keep = ~water if valid is None else valid & ~water
+        found["land_low"] = float(np.min(values, where=keep, initial=np.inf))
         found["sample"] = values[thinned][keep[thinned]]
         if out.codes is not None:
             found["codes"] = _count_codes(strip.raw[inner], valid)
@@ -301,6 +306,7 @@ def look_over(source: Source, waters: Waters) -> Survey:
     for found in over_strips(work, source, Shrinker(shape, shape), Light(), waters):
         out.voids += found["voids"]
         out.low, out.high = min(out.low, found.get("low", math.inf)), max(out.high, found.get("high", -math.inf))
+        out.land_low = min(out.land_low, found["land_low"])
         out.sea += found.get("sea", 0)
         out.own_water += found.get("own_water", 0)
         out.water += found["water"]

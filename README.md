@@ -64,11 +64,11 @@ Importing the package changes no GDAL settings in your program, and the source r
 |---|---|
 | `shaded-relief` | Land colors stretched over the heights in the raster, with reddish clay in dry basins below sea level. The default for elevation models. |
 | `shaded-relief-fixed` | The same color for the same height in every raster, up to 2,800 m, so tiles can be compared. Dry land below sea level fades from green to the reddish clay of a playa. |
-| `shaded-relief-dry`, `shaded-relief-bathy` | Fixed colors, with everything at or below sea level drawn as land, or as sea. |
+| `shaded-relief-dry`, `shaded-relief-ocean` | Fixed colors, with everything at or below sea level drawn as land, or as sea. |
 | `shaded-relief-prism` | Rainbow colors that bring out small differences. |
 | `hillshade`, `hillshade-igor` | Shading alone: standard, or a soft one that leaves level ground white. |
 | `slope`, `shaded-slope` | Steepness, 0 to 40 degrees. |
-| `aspect` | The direction each slope faces, around a color wheel. Level ground is white. |
+| `aspect` | The direction each slope faces, around a color wheel. Nearly level ground is white. |
 | `height-above-ground` | Greens for trees and buildings, clear where there are none. |
 | `continuous`, `categorical` | Any measure, and any classes. |
 | `copernicus-wbm`, `-edm`, `-flm`, `-hem` | The masks and the error layer of the Copernicus DEM, in their official colors. |
@@ -81,9 +81,9 @@ If you name no style, Geoglyph picks one from the file name, the colors stored i
 |  |  |  |
 |:-:|:-:|:-:|
 | <img src="docs/images/discrete_shaded-relief.webp" alt="Shaded relief in discrete colors" width="250"> | <img src="docs/images/discrete_slope.webp" alt="Slope in discrete colors" width="250"> | <img src="docs/images/discrete_aspect.webp" alt="Aspect in discrete colors" width="250"> |
-| <img src="docs/images/legend_discrete_shaded-relief.png" alt="Its legend for shaded relief" width="159"> | <img src="docs/images/legend_discrete_slope.png" alt="Its legend for slope" width="159"> | <img src="docs/images/legend_discrete_aspect.png" alt="Its legend for aspect" width="194"> |
+| <img src="docs/images/legend_discrete_shaded-relief.png" alt="Its legend for shaded relief" width="171"> | <img src="docs/images/legend_discrete_slope.png" alt="Its legend for slope" width="171"> | <img src="docs/images/legend_discrete_aspect.png" alt="Its legend for aspect" width="194"> |
 
-Colors blend from one number in the legend to the next. With `--discrete` they do not: every value takes the color of the nearest number, and every slope the color of the nearest of eight directions. That goes for every ramp, and the legend follows.
+Colors blend from one number in the legend to the next. With `--discrete` they do not: every value takes the color of the nearest number. In aspect, every slope takes the color of the nearest of eight directions, and nearly level ground is white. That goes for every ramp, and the legend follows.
 
 ```bash
 geoglyph render dem.tif --style shaded-relief slope aspect --discrete
@@ -99,23 +99,34 @@ A preview has fewer pixels than its raster has posts. `--resampling` chooses how
 | `average` | The plain mean of the posts in a pixel. |
 | `cubic`, `lanczos` | Crisper, with faint halos along sharp edges. |
 | `nearest` | One post for each pixel. It shows values as they are in the raster, but terrain looks grainy. |
+| `mode` | For classes: the one that most posts in a pixel have. Everything else is `bilinear` then. |
 
-Masks and other classes always take the nearest post, because the mean of two codes is the code of something else. At full resolution there is nothing to resample. There the option goes for the overviews of the GeoTIFF.
+Masks and other classes are never averaged, because the mean of two codes is the code of something else. They take the nearest post. That keeps a little of everything, and looks speckled where classes change from post to post. `mode` clears the speckle and shows what covers most of the ground. But rivers and roads narrower than about half a pixel vanish.
+
+| `--resampling nearest`, the default for classes | `--resampling mode` |
+|:-:|:-:|
+| <img src="docs/images/cover_nearest.webp" alt="Land cover by the nearest post" width="447"> | <img src="docs/images/cover_mode.webp" alt="Land cover by the most frequent class" width="447"> |
+
+*Bellingham in pixels of 74 m, enlarged three times. Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), resampled.*
+
+At full resolution there is nothing to resample. There the option goes for the overviews of the GeoTIFF.
 
 ### Water
 
 |  |  |  |  |
 |:-:|:-:|:-:|:-:|
-| <img src="docs/images/valley_shaded-relief.webp" alt="Death Valley as dry land" width="215"> | <img src="docs/images/valley_shaded-relief-bathy.webp" alt="Death Valley as sea" width="215"> | <img src="docs/images/lake.webp" alt="Salton Sea without a water mask" width="215"> | <img src="docs/images/lake_own-water.webp" alt="Salton Sea with a water mask" width="215"> |
+| <img src="docs/images/valley_shaded-relief.webp" alt="Death Valley as dry land" width="215"> | <img src="docs/images/valley_shaded-relief-ocean.webp" alt="Death Valley as sea" width="215"> | <img src="docs/images/lake.webp" alt="Salton Sea without a water mask" width="215"> | <img src="docs/images/lake_own-water.webp" alt="Salton Sea with a water mask" width="215"> |
 | with the ocean mask | by height alone | no water mask | with a water mask |
 
-Death Valley lies 86 m below sea level, and it is not a lake. `shaded-relief-bathy` goes by height alone and floods it. The other styles that show the sea ask a light mask of the world's oceans, which comes with the package. Where a raster touches an ocean, heights at or below 0 m in the mask are drawn as sea. Everywhere else they are dry land. That goes for polders, for the Dead Sea and for the Caspian Sea too, whose surface is not at sea level. The green of low land fades below 0 m into the reddish clay of a playa, the bed of a dry lake.
+Death Valley lies 86 m below sea level, and it is not a lake. `shaded-relief-ocean` goes by height alone and floods it. The other styles that show the sea ask a light mask of the world's oceans, which comes with the package. Where a raster touches an ocean, heights at or below 0 m in the mask are drawn as sea. Everywhere else they are dry land. That goes for polders, for the Dead Sea and for the Caspian Sea too, whose surface is not at sea level. The green of low land fades below 0 m into the reddish clay of a playa, the bed of a dry lake.
 
 - **Sea level:** `--sea-level 2` takes everything up to 2 m in the mask as sea. Use it to include tidal flats, or if the heights do not count from the sea. The bays in the pictures at the top need it, because that elevation model puts their surface up to 1.9 m above zero.
 - **Ocean mask:** `--ocean-mask none` turns it off. `--ocean-mask FILE` replaces it with polygons or a raster of your own.
 - **Water of your own:** `--water-mask FILE` draws lakes and rivers at any height. The file holds polygons, or it is a raster in which everything but 0 is water. `--water-values` and `--water-range` say which values are water, and `--water-layer` which layer. This water is drawn without shading, so noise on a lake does not show.
 - **Color:** `--water-color` replaces the light blue of all water. Depths darken from it.
-- **Depth:** where the raster holds the depths of the sea, light blue darkens to violet with them.
+- **Depth:** where the raster holds the depths of the sea, its floor is shaded like the land. In shaded relief, light blue darkens to violet with the depth.
+- **No depth:** where the raster has only the surface of the sea, that is one flat color. So noise and the edges of survey tiles do not show in it. The legend says how much of the raster it covers. A sea less than 10 m deep counts as a surface too, but not for `timberline-sea`, which has colors from 2 m down.
+- **Slope and aspect** show the sea in that one color, too. `--ocean-mask none` brings out the slopes on the seabed.
 
 ```bash
 geoglyph render dem.tif --sea-level 2
@@ -135,7 +146,7 @@ The last line made the picture with the water mask: the surface of the Salton Se
 
 *Hawaii, down to 5,960 m, and San Francisco Bay, down to 115 m. Elevation: NOAA National Centers for Environmental Information, ETOPO 2022 and Continuously Updated DEM (public domain).*
 
-`shaded-relief` lays its colors over the depths in each raster, so an ocean and a shallow bay both show their relief. For tiles that have to match, take colors at fixed depths:
+`shaded-relief` lays its colors over the depths in each raster, so an ocean and a shallow bay both show their relief. In the legend the color bar goes on below 0 m, down to the deepest point. Where dry land lies below 0 m too, the sea gets a bar of its own. For tiles that have to match, take colors at fixed depths:
 
 - **Land tiles with coastal bathymetry:** `timberline-sea`. Its blues darken over the first 125 m, where the channels and banks of a coast lie. An open ocean is all dark in it.
 - **Global datasets:** `timberline-ocean`. Its blues reach down to 11,000 m, so shelves and trenches both show. A shallow bay is all light in it. `shaded-relief-fixed` uses the same depths.
@@ -267,7 +278,7 @@ Pictures are named after the raster, the style and the ramp if you name one: `de
 
 `--sidecar` changes the sidecar: `kml`, `kmz` (one file with the picture inside), `aux` (`.aux.xml`), `world`, or `none`. `--legend` adds the legend as a PNG:
 
-<img src="docs/images/legend_shaded-relief.png" alt="Legend for shaded relief" width="134"> <img src="docs/images/legend_slope.png" alt="Legend for slope" width="118"> <img src="docs/images/legend_aspect.png" alt="Legend for aspect" width="194">
+<img src="docs/images/legend_shaded-relief.png" alt="Legend for shaded relief" width="134"> <img src="docs/images/legend_slope.png" alt="Legend for slope" width="122"> <img src="docs/images/legend_aspect.png" alt="Legend for aspect" width="194"> <img src="docs/images/legend_deep.png" alt="Legend for shaded relief with depths" width="134">
 
 - **GDAL reads the KML** of a single picture as a georeferenced raster.
 - **Projected rasters:** a KML can only place a box and turn it. Geoglyph finds the box and the rotation that fit best, and warns if the picture ends up more than 1.5 pixels off. GDAL ignores the rotation, so an `.aux.xml` with the exact position comes along where that matters.
@@ -284,7 +295,8 @@ Pictures are named after the raster, the style and the ramp if you name one: `de
 - **Shading is exaggerated by scale,** with Esri's adjusted z-factor: 1 + 0.024 x (pixel size in meters)^0.664. Heights count 1.2 times at pixels of 30 m, and 1.6 times when a one-degree tile is drawn at 800 pixels. Without that, small pictures of large areas look flat. `--z-factor` sets a number of your own.
 - **At small scales,** where that factor is above 2 and pixels are larger than 275 m, shading is worked out from averaged heights, as a GIS does on the screen. Exaggerated that much, the slopes between single posts would turn mountains dark gray.
 - **Aspect** is worked out from averaged heights, because the direction of single posts is mostly noise at preview size. Directions themselves are never averaged. The mean of 350 and 10 degrees would be south. `derive_at = "source"` in a style works them out at full resolution and shows the nearest one.
-- **Classes** are never averaged. Every pixel shows the class at its center in its exact color.
+- **Nearly level ground** has no direction that means anything, so aspect fades to white there. The color is at its full strength from 3 degrees up and gets paler below. Slopes count as steep as the shading shows them, so the white follows the scale.
+- **Classes** are never averaged. Every pixel shows the class at its center, or with `mode` the most frequent one, in its exact color.
 - **Voids** are clear and do not bleed into the data beside them. A pixel is drawn if at least half of its posts have data.
 - **Large rasters** are read in strips by several threads. A tile of 9,001 x 9,001 posts takes a few seconds.
 

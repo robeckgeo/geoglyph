@@ -26,6 +26,11 @@ Color ramp "batlow" (the same folders)
     Copyright (c) 2020 Fabio Crameri, https://www.fabiocrameri.ch/colourmaps/. MIT License, see
     LICENSES/MIT-cmcrameri.txt. Thinned from 256 to 52 colors.
 
+Pictures "cover_mode" and "cover_nearest" (docs/images)
+    ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover
+    consortium, https://esa-worldcover.org. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. A detail of
+    the map, resampled and enlarged.
+
 Ocean mask (src/geoglyph/data/world_oceans.gpkg)
     Made with Natural Earth 5.1.1, https://www.naturalearthdata.com. Public domain. Simplified, and without
     the Caspian Sea, by tools/build_ocean_mask.py.

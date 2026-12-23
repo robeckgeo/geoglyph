@@ -4,6 +4,17 @@
 <div style="background-color:{{ marking.color }};color:{{ marking.ink }};font-weight:bold;font-size:12px;text-align:center;padding:3px">{{ marking.text }}</div>
 {% endif %}
 {% endmacro %}
+{% macro bar(cells) %}
+<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px">
+{% for cell in cells %}
+<tr><td bgcolor="{{ cell.color }}" style="width:28px;height:{{ legend.cell_height }}px;line-height:{{ legend.cell_height }}px;font-size:1px;border-left:1px solid #999999;border-right:1px solid #999999{% if loop.first %};border-top:1px solid #999999{% elif legend.step == 1 %};border-top:1px solid #FFFFFF{% endif %}{% if loop.last %};border-bottom:1px solid #999999{% endif %}">&nbsp;</td>
+{%- if loop.index0 % legend.step == 0 %}
+<td rowspan="{{ legend.step if not loop.last else 1 }}" valign="{{ 'middle' if legend.step == 1 else 'top' }}" style="padding-left:6px;line-height:11px">{{ cell.label }}</td>
+{%- endif %}
+</tr>
+{% endfor %}
+</table>
+{% endmacro %}
 <div style="width:280px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#222222">
 {{ banner() }}
 <div style="font-size:15px;font-weight:bold;color:#0D2F4B;margin:8px 0 2px 0;word-wrap:break-word">{{ name }}</div>
@@ -18,15 +29,11 @@
 <div style="font-weight:bold;margin:10px 0 4px 0">{{ legend.title }}</div>
 {% endif %}
 {% if legend.bar %}
-<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px">
-{% for cell in legend.bar %}
-<tr><td bgcolor="{{ cell.color }}" style="width:28px;height:{{ legend.cell_height }}px;line-height:{{ legend.cell_height }}px;font-size:1px;border-left:1px solid #999999;border-right:1px solid #999999{% if loop.first %};border-top:1px solid #999999{% elif legend.step == 1 %};border-top:1px solid #FFFFFF{% endif %}{% if loop.last %};border-bottom:1px solid #999999{% endif %}">&nbsp;</td>
-{%- if loop.index0 % legend.step == 0 %}
-<td rowspan="{{ legend.step if not loop.last else 1 }}" valign="{{ 'middle' if legend.step == 1 else 'top' }}" style="padding-left:6px;line-height:11px">{{ cell.label }}</td>
-{%- endif %}
-</tr>
-{% endfor %}
-</table>
+{{ bar(legend.bar) }}
+{% endif %}
+{% if legend.sea %}
+<div style="font-weight:bold;margin:10px 0 4px 0">{{ sea_title }}</div>
+{{ bar(legend.sea) }}
 {% endif %}
 {% if compass | length == 3 %}
 <table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px;text-align:center">
@@ -49,7 +56,7 @@
 </table></td><td>E</td></tr>
 <tr><td></td><td>S</td><td></td></tr>
 </table>
-<div>{{ level_is_white }}</div>
+<div>{{ fades }}</div>
 {% endif %}
 {% if legend.entries %}
 <table cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate;border-spacing:0 3px;font-size:11px;margin-top:4px">

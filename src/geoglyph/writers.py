@@ -62,7 +62,7 @@ class Canvas:
         clear: The number that is transparent in such a picture.
         alpha: Whether parts of the picture can be transparent.
         folder: Where to keep a temporary file. None keeps the picture in memory.
-        overviews: How those of a cloud-optimized GeoTIFF are made. Has to be "nearest" for numbers of a table.
+        overviews: How those of a cloud-optimized GeoTIFF are made. Numbers of a table need "nearest" or "mode".
         lossless: Keep every color as it is where the format can. Otherwise files are smaller and change it a little.
     """
 

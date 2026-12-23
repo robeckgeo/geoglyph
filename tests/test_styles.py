@@ -11,7 +11,7 @@ from geoglyph.styles import built_in_ramps, catalog, from_color_table, load_ramp
 def test_built_in_styles_are_complete():
     styles = built_in_styles()
     for name in (
-        "shaded-relief", "shaded-relief-dry", "shaded-relief-bathy", "shaded-relief-prism", "hillshade",
+        "shaded-relief", "shaded-relief-dry", "shaded-relief-ocean", "shaded-relief-prism", "hillshade",
         "hillshade-igor", "slope", "shaded-slope", "aspect", "height-above-ground", "continuous", "categorical",
         "copernicus-wbm", "copernicus-edm", "copernicus-flm", "copernicus-hem", "worldcover",
     ):  # fmt: skip

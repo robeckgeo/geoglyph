@@ -87,7 +87,8 @@ def test_a_balloon_has_blended_directions_in_a_wheel():
     ring = [f"#{i:02X}8040" for i in range(120)]  # clockwise from north
     balloons = Cells(balloon("tile", "Aspect", "", Legend(title="Slope faces", compass=tuple(ring)), []))
     text = [part for part in balloons.text if part]
-    assert [part for part in text if len(part) == 1] == ["N", "W", "E", "S"] and "Level ground is white." in text
+    assert [part for part in text if len(part) == 1] == ["N", "W", "E", "S"]
+    assert "Nearly level ground fades to white." in text
     wheel = [[color for color, _ in row] for row in balloons.rows if len(row) > 3]
     size = len(wheel)
     assert size == 21 and {len(row) for row in wheel} == {size}
@@ -95,6 +96,19 @@ def test_a_balloon_has_blended_directions_in_a_wheel():
     assert [wheel[r][c] for r, c in ((0, middle), (middle, last), (last, middle), (middle, 0))] == ring[::30]
     assert [wheel[r][c] for r, c in ((3, 17), (17, 17), (17, 3), (3, 3))] == ring[15::30]
     assert wheel[middle][middle] == "#FFFFFF" and wheel[0][0] is wheel[last][last] is None
+    reds = [int(wheel[row][middle][1:3], 16) for row in range(middle + 1)]  # from full color at the rim to white
+    assert reds[:3] == [0] * 3 and all(a <= b for a, b in zip(reds, reds[1:])) and 0 < reds[5] < 255
+
+
+def test_a_balloon_has_the_sea_in_a_bar_of_its_own():
+    land = tuple(Cell(f"#00{i:02X}00", "9" if i == 0 else "") for i in range(4))
+    sea = tuple(Cell(f"#0000{i:02X}", "0" if i == 0 else "-8" if i == 3 else "") for i in range(4))
+    legend = Legend(title="Elevation (m)", bar=land, step=3, sea=sea)
+    balloons = Cells(balloon("tile", "Relief", "", legend, []))
+    assert [row[0][0] for row in balloons.rows if row and row[0][0]] == [cell.color for cell in land + sea]
+    text = [part for part in balloons.text if part]
+    assert text.index("9") < text.index("Sea (m)") < text.index("0") < text.index("-8")
+    assert "Sea (m)" not in balloon("tile", "Relief", "", LEGEND, [])
 
 
 def test_text_with_html_in_it_stays_text():

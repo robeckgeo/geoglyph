@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Redraw the pictures in the README from public elevation data of the U.S. Geological Survey and of NOAA.
 
+Two pictures show land cover: ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021)
+processed by ESA WorldCover consortium, CC BY 4.0.
+
 Usage:
-    python tools/build_gallery.py                  # downloads five tiles, about 200 MB
+    python tools/build_gallery.py                  # downloads five tiles and a part of a sixth, about 200 MB
     python tools/build_gallery.py --tiles FOLDER   # uses the tiles in a folder, if they are there
 """
 
@@ -25,6 +28,10 @@ LAKE = USGS.format("n34w116")  # the Salton Sea, whose surface is level at 72.47
 # Hawaii in the ETOPO 2022 model, and San Francisco Bay in the Continuously Updated DEM, both by NOAA
 ISLANDS = "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N30W165_surface.tif"  # noqa: E501
 BAY = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NCEI_ninth_Topobathy_2014_8483/CA/ncei19_n38x00_w122x50_2022v1.tif"  # noqa: E501
+COVER = (
+    "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N48W123_Map.tif"  # noqa: E501
+)
+TOWN = [-122.53, 48.80, -122.38, 48.70]  # Bellingham itself
 MOST_POSTS = 3612  # along an edge. A finer tile is thinned to that.
 IMAGES = Path(__file__).parents[1] / "docs" / "images"
 STYLES = [
@@ -37,14 +44,15 @@ DRY_RAMPS = ["atlas-dry", "alpenglow-dry", "steppe-dry"]
 SEA_RAMPS = ["timberline-sea", "timberline-ocean"]
 
 
-def tile(url: str, folder: Path) -> Path:
-    """The path of a tile, copied from the web if it is not in the folder yet."""
+def tile(url: str, folder: Path, window: list[float] | None = None) -> Path:
+    """The path of a tile, copied from the web if it is not in the folder yet: all of it, or only a window."""
     path = folder / url.rpartition("/")[2]
     if not path.is_file():
         print("Downloading", url)
         source, part = gdal.Open(f"/vsicurl/{url}"), path.with_suffix(".part")
         size = min(source.RasterXSize, MOST_POSTS)
-        gdal.Translate(str(part), source, format="GTiff", width=size, height=size, resampleAlg="average")
+        how = {"projWin": window} if window else {"width": size, "height": size, "resampleAlg": "average"}
+        gdal.Translate(str(part), source, format="GTiff", **how)
         part.rename(path)
     return path
 
@@ -77,9 +85,15 @@ def draw(folder: Path) -> list[Path]:
             hills, DISCRETE, size=100, discrete=True, legend_image=True, **coast | {"name": "legend_discrete"}
         )
 
+        cover = f"{scratch}/cover.tif"
+        gdal.Translate(cover, str(tile(COVER, folder, HILLS)), projWin=TOWN)
+        for how in "nearest", "mode":
+            town = {"name": f"cover_{how}", "size": 150, "resampling": how, **options}
+            done.append(geoglyph.render(cover, "worldcover", **town))
+
         valley = {"name": "valley", "size": 420, **options}
         path = tile(VALLEY, folder)
-        done += geoglyph.render_all(path, ["shaded-relief", "shaded-relief-fixed", "shaded-relief-bathy"], **valley)
+        done += geoglyph.render_all(path, ["shaded-relief", "shaded-relief-fixed", "shaded-relief-ocean"], **valley)
         done += geoglyph.render_all(path, ["shaded-relief-fixed"], ramps=DRY_RAMPS, **valley)
         lake, path = {"size": 420, **options}, tile(LAKE, folder)
         done.append(geoglyph.render(path, "shaded-relief-fixed", name="lake", **lake))
@@ -91,13 +105,16 @@ def draw(folder: Path) -> list[Path]:
         for name, path in {"deep": islands, "bay": tile(BAY, folder)}.items():
             done += geoglyph.render_all(path, ["shaded-relief"], name=name, size=520, **options)
             done += geoglyph.render_all(path, ["shaded-relief"], ramps=SEA_RAMPS, name=name, size=520, **options)
+        geoglyph.render(islands, "shaded-relief", name="legend_deep", size=100, legend_image=True, **options)
         with ThreadPoolExecutor() as pool:
             return list(pool.map(save, done)) + [save_legend(file) for file in Path(scratch).glob("*_legend.png")]
 
 
 def save(drawn: geoglyph.Rendering) -> Path:
     """Puts a picture into the folder of the README, as small as it can be without looking worse there."""
-    image, target = Image.open(drawn.image).convert("RGB"), IMAGES / f"{drawn.image.stem}.webp"
+    image, target = Image.open(drawn.image).convert("RGBA").convert("RGB"), IMAGES / f"{drawn.image.stem}.webp"
+    if drawn.style.is_classes:  # a detail, enlarged so that its pixels show
+        image = image.resize((3 * image.width, 3 * image.height), Image.Resampling.NEAREST)
     if drawn.style.shade:
         image.save(target, quality=82, method=6)
     else:  # the colors of one ramp: 64 of them are enough, and take less space than colors that are a little off

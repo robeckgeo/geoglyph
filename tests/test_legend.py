@@ -7,7 +7,8 @@ from conftest import read
 from geoglyph import render
 from geoglyph.color import parse_color
 from geoglyph.labels import can_be_labeled, nearest_round_numbers, number, one_by_one, round_numbers, span
-from geoglyph.legend import Entry
+from geoglyph.legend import Cell, Entry, Legend
+from geoglyph.legend_image import draw_legend
 
 
 @pytest.mark.parametrize(
@@ -77,6 +78,7 @@ def test_shares_for_people(share, text):
 
 @pytest.mark.parametrize("discrete", [False, True])
 def test_the_image_of_a_wheel_has_north_at_the_top(make_raster, hills, tmp_path, discrete):
+    """Blended colors fade toward its middle, as they do in the picture toward level ground."""
     drawn = render(make_raster(hills()), "aspect", out_dir=tmp_path, legend_image=True, discrete=discrete)
     pixels = read(drawn.sidecars[-1]).astype(int)
     rows, cols = np.nonzero(np.ptp(pixels, axis=0) > 60)  # letters and frames are gray
@@ -84,11 +86,11 @@ def test_the_image_of_a_wheel_has_north_at_the_top(make_raster, hills, tmp_path,
     assert size > 200 and abs(size - np.ptp(cols)) <= 2
     ring = drawn.legend.compass
     for i in range(8):
-        away = 0.35 * size
-        row = round((rows.min() + rows.max()) / 2 - away * math.cos(math.radians(45 * i)))
-        col = round((cols.min() + cols.max()) / 2 + away * math.sin(math.radians(45 * i)))
-        color = parse_color(ring[i * len(ring) // 8])[:3]
-        assert np.abs(pixels[:, row, col] - color).max() <= 6, i
+        color = np.array(parse_color(ring[i * len(ring) // 8])[:3])
+        for away, strength in (0.35 * size, 1), (0.25 * size, 1 if discrete else 0.5):
+            row = round((rows.min() + rows.max()) / 2 - away * math.cos(math.radians(45 * i)))
+            col = round((cols.min() + cols.max()) / 2 + away * math.sin(math.radians(45 * i)))
+            assert np.abs(pixels[:, row, col] - (255 - (255 - color) * strength)).max() <= 8, i
     grown = 1 if discrete else 0  # white lines between eight colors, and none between blended ones
     circle = [round(0.35 * size * f(a)) for a in np.linspace(0, 2 * math.pi, 2000) for f in (math.cos, math.sin)]
     center = (rows.min() + rows.max()) // 2, (cols.min() + cols.max()) // 2
@@ -126,3 +128,27 @@ def test_a_long_note_does_not_widen_the_image_of_a_legend(make_raster, tmp_path)
     assert len(drawn.legend.note) > 40 and pixels.shape[1] < 400
     written = np.nonzero((pixels < 128).any(axis=0))[0]
     assert written.min() >= 20 and written.max() < pixels.shape[1] - 20  # and no word is cut off
+
+
+def test_the_image_of_a_legend_has_the_sea_below_the_land(tmp_path):
+    """In a bar of its own with a heading, and the one color of a mask below that."""
+    land, sea = (tuple(Cell(color, text) for text in "ab" for _ in "12345") for color in ("#FF0000", "#0000FF"))
+    legends = {
+        "land": Legend("Elevation (m)", land, 5), "both": Legend("Elevation (m)", land, 5, sea),
+        "all": Legend("Elevation (m)", land, 5, sea, (Entry("#00FF00", "Water", 0.2),)), "sea": Legend(sea=sea, step=5),
+    }  # fmt: skip
+    rows, heights = {}, {}
+    for name, legend in legends.items():
+        draw_legend(legend, tmp_path / f"{name}.png")
+        column = read(tmp_path / f"{name}.png")[:3, :, 2 * 27].T.astype(int)  # through the middle of the swatches
+        heights[name] = len(column)
+        rows[name] = {
+            part: np.flatnonzero((column == color).all(axis=1))
+            for part, color in (("land", (255, 0, 0)), ("sea", (0, 0, 255)), ("mask", (0, 255, 0)))
+        }
+    assert rows["land"]["land"].size and not rows["land"]["sea"].size and not rows["sea"]["land"].size
+    for name in "both", "all":
+        assert rows[name]["sea"].size == rows[name]["land"].size == rows["sea"]["sea"].size
+        assert rows[name]["sea"].min() - rows[name]["land"].max() > 2 * 20  # room for the heading
+    assert rows["all"]["mask"].min() > rows["all"]["sea"].max() and rows["all"]["mask"].max() < heights["all"] - 20
+    assert heights["land"] < heights["both"] < heights["all"]

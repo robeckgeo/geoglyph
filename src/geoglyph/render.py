@@ -116,9 +116,10 @@ def render_all(
         size: Pixels on the long edge of a preview. A preview is never finer than its source.
         basemap: Draw at full resolution on the source's own grid.
         resampling: How posts become the pixels of a preview, and pixels the overviews of a "cog": "bilinear",
-            "nearest", "cubic", "lanczos" or "average". It goes for whatever can be averaged. Classes and masks
-            always show the post at the center of the pixel. Aspect is worked out from heights that are shrunk
-            this way, because directions cannot be averaged.
+            "nearest", "cubic", "lanczos" or "average". It goes for whatever can be averaged. Aspect is worked out
+            from heights that are shrunk this way, because directions cannot be averaged. Classes and masks show the
+            post at the center of the pixel, or with "mode" the class that fills most of it. The rest is "bilinear"
+            then.
         image_format: "png" (default), "jpg", "webp", "tif" or "cog" (default for a basemap).
         sidecar: "kml" (default for png, jpg and webp), "kmz", "aux" (.aux.xml), "world" or "none". Where no
             KML can hold the picture, around a pole for example, the default is "aux".
@@ -232,7 +233,7 @@ def render_all(
             canvas = Canvas(
                 grid, fmt, painter.table, painter.clear, painter.may_be_clear,
                 folder=folder if basemap else None,
-                overviews="nearest" if painter.colors_apart else resampling,
+                overviews=_overviews(painter, resampling),
                 lossless=painter.lossless,
             )  # fmt: skip
             canvases.append(canvas)
@@ -245,6 +246,13 @@ def render_all(
         finally:
             for canvas in canvases:
                 canvas.close()
+
+
+def _overviews(painter: Painter, resampling: str) -> str:
+    """How the overviews of a picture are made, so that they show what a preview of that size would."""
+    if painter.colors_apart:
+        return "mode" if resampling == "mode" and painter.table is not None else "nearest"
+    return "bilinear" if resampling == "mode" else resampling
 
 
 def choose(source: Source, survey: Survey, known: Mapping[str, Style]) -> tuple[Style, str]:

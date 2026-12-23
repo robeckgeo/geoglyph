@@ -26,8 +26,8 @@ field = "elevation"
 ramp = "timberline-dry"
 shade = "igor-squared"
 
-[shaded-relief-bathy]
-title = "Shaded relief, wet"
+[shaded-relief-ocean]
+title = "Shaded relief, ocean"
 description = "Fixed colors, with everything at or below sea level drawn as sea."
 field = "elevation"
 ramp = "timberline-dry"
@@ -66,6 +66,8 @@ title = "Slope"
 description = "Steepness of the ground."
 field = "slope"
 ramp = "slope"
+water = "auto"
+sea = [[0, "#AADAFF"]]
 
 [shaded-slope]
 title = "Slope with shading"
@@ -82,3 +84,5 @@ description = "The direction each slope faces."
 field = "aspect"
 ramp = "compass"
 derive_at = "preview"
+water = "auto"
+sea = [[0, "#AADAFF"]]

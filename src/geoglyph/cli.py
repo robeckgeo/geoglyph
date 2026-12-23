@@ -193,8 +193,8 @@ def _parser() -> argparse.ArgumentParser:
     out.add_argument("--size", type=int, default=800, help="pixels on the long edge of a preview (default: 800)")
     out.add_argument("--basemap", action="store_true", help="draw at full resolution, as a cloud-optimized GeoTIFF")
     out.add_argument("--resampling", choices=RESAMPLING, default="bilinear",
-                     help="how posts become the pixels of a preview (default: bilinear). Classes always take "
-                     "the nearest post")  # fmt: skip
+                     help="how posts become the pixels of a preview (default: bilinear). Classes take the nearest "
+                     "post, or with mode the class that fills most of a pixel")  # fmt: skip
     out.add_argument("--format", choices=FORMATS, help="picture format (default: png, for a basemap cog)")
     out.add_argument("--sidecar", choices=SIDECARS, help="what tells a program where the picture lies (default: kml)")
     out.add_argument("--legend", action="store_true", help="also write the legend as a PNG")

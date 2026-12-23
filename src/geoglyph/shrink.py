@@ -37,8 +37,9 @@ FILTERS: dict[str, tuple[int, Callable[[np.ndarray, float], np.ndarray]]] = {
     "lanczos": (3, _lanczos),
     "average": (1, _average),
 }
-#: Ways to turn many posts into one pixel. "nearest" takes the one post at its center.
-RESAMPLING = ("bilinear", "nearest", "cubic", "lanczos", "average")
+#: Ways to turn many posts into one pixel. "nearest" takes the one post at its center. "mode" is for classes, which take
+#: the most frequent one in the pixel. Everything else is "bilinear" then.
+RESAMPLING = ("bilinear", "nearest", "cubic", "lanczos", "average", "mode")
 
 
 @dataclass(frozen=True)
@@ -55,9 +56,13 @@ class Shrinker:
     """Maps strips of source posts onto an output grid of the same extent.
 
     With equal sizes nothing is resampled. Otherwise :meth:`mean` weights the posts around each pixel with one of
-    the filters, and :meth:`nearest` picks the post at each pixel's center. The default filter is a triangle that
-    reaches to the neighboring pixels, so every post counts. GDAL itself is not used, because it copies rows
-    instead of filtering them wherever a strip rounds to the size of its output.
+    the filters, :meth:`nearest` picks the post at each pixel's center, and :meth:`most` the most frequent number in the
+    pixel. The default filter is a triangle that reaches to the neighboring pixels, so every post counts. GDAL itself is
+    not used, because it copies rows instead of filtering them wherever a strip rounds to the size of its output.
+
+    Attributes:
+        identity: The output has the size of the source.
+        by_majority: Classes are asked for by :meth:`most` and not by :meth:`nearest`.
     """
 
     def __init__(self, shape: tuple[int, int], out_shape: tuple[int, int], resampling: str = "bilinear"):
@@ -66,6 +71,8 @@ class Shrinker:
         self.height, self.width = shape
         self.out_height, self.out_width = out_shape
         self.identity = tuple(shape) == tuple(out_shape)
+        self.by_majority = resampling == "mode" and not self.identity
+        resampling = "bilinear" if resampling == "mode" else resampling
         self.per_row = self.height / self.out_height
         self.reach, _ = FILTERS.get(resampling, (0, None))
         self._row_filter = _weights(self.height, self.out_height, resampling) if self.reach else None
@@ -111,6 +118,27 @@ class Shrinker:
         if self.identity:
             return strip[block.out_start - block.start : block.out_stop - block.start]
         return strip[self._rows[block.out_start : block.out_stop] - block.start][:, self._cols]
+
+    def most(self, numbers: np.ndarray, block: Block, valid: np.ndarray | None = None) -> np.ndarray:
+        """The most frequent number in each output pixel, for a strip of numbers from 0 to 255.
+
+        A post counts for the pixel that its center lies in, if it is in `valid`. Of several numbers that are equally
+        frequent, the one at the center of the pixel is taken, or else the lowest.
+        """
+        out = self.nearest(numbers, block).copy()
+        here = np.flatnonzero(np.bincount(numbers.ravel()))
+        place = np.zeros(256, np.intp)
+        place[here] = np.arange(here.size)
+        cols = (2 * np.arange(self.width) + 1) * self.out_width // (2 * self.width)
+        rows = (2 * np.arange(block.start, block.stop) + 1) * self.out_height // (2 * self.height)
+        limits = np.searchsorted(rows, np.arange(block.out_start, block.out_stop + 1))
+        for row, first, last in zip(out, limits, limits[1:]):
+            at = cols * here.size + place[numbers[first:last]]
+            at = at.ravel() if valid is None else at[valid[first:last]]
+            count = 2 * np.bincount(at, minlength=self.out_width * here.size).reshape(self.out_width, here.size)
+            count[np.arange(self.out_width), place[row]] += 1
+            row[:] = here[count.argmax(axis=1)]
+        return out
 
 
 def _weights(count: int, out_count: int, resampling: str) -> tuple[np.ndarray, np.ndarray]:

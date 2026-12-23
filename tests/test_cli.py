@@ -81,14 +81,14 @@ def test_blending_and_resampling_can_be_chosen(make_raster, hills, tmp_path, cap
         pictures[" ".join(options)] = [read(tmp_path / f"raster_{style}.png") for style in ("aspect", "slope")]
         slope, aspect = ((tmp_path / f"raster_{style}.kml").read_text() for style in ("slope", "aspect"))
         discrete = "--discrete" in options
-        assert ("nearest number" in slope) == discrete and ("Level ground is white" in aspect) != discrete
+        assert ("nearest number" in slope) == discrete and ("fades to white" in aspect) != discrete
         assert (len(colors_in(tmp_path / "raster_aspect.png")) <= 9) == discrete
     first, *others = pictures.values()
     assert all(not np.array_equal(a, b) for other in others for a, b in zip(first, other))
     with pytest.raises(SystemExit):
         main([*call, "--resampling", "nice"])
     said = capsys.readouterr().err
-    assert all(name in said for name in ("bilinear", "nearest", "cubic", "lanczos", "average"))
+    assert all(name in said for name in ("bilinear", "nearest", "cubic", "lanczos", "average", "mode"))
 
 
 def test_one_picture_for_each_ramp(make_raster, hills, tmp_path, capsys):
@@ -165,7 +165,7 @@ def test_styles(tmp_path, capsys):
     pack.write_text('[heat]\ntitle = "Heat"\nramp = "viridis"\n')
     assert main(["styles", "--pack", str(pack)]) == 0
     listed = capsys.readouterr().out
-    assert "heat" in listed and "shaded-relief-bathy" in listed
+    assert "heat" in listed and "shaded-relief-ocean" in listed
     assert main(["styles", "copernicus-wbm"]) == 0
     assert "#0000D2  Ocean" in capsys.readouterr().out
     assert main(["styles", "nothing"]) == 1
