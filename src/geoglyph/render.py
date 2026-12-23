@@ -110,9 +110,12 @@ def render_all(
 
     Args:
         path: The raster. Any single-band raster GDAL can open, if it is georeferenced.
-        styles: Names or :class:`Style` objects. None picks one that suits the raster and logs why.
+        styles: Names or :class:`Style` objects. None picks one that suits the raster and logs why. A word of your own
+            for what it shows, such as an acronym, goes after a "=": "shaded-relief=SR". The name of the file ends with
+            it, and that of the layer in the KML begins with it.
         out_dir: Folder for the results. Made if it does not exist.
-        name: File name to use in place of the raster's own.
+        name: Name of the file, in place of the raster's. A single picture gets nothing added to it, but for a word of
+            your own.
         size: Pixels on the long edge of a preview. A preview is never finer than its source.
         basemap: Draw at full resolution on the source's own grid.
         resampling: How posts become the pixels of a preview, and pixels the overviews of a "cog": "bilinear",
@@ -129,9 +132,8 @@ def render_all(
         packs: Style files, or dictionaries of styles, to choose from besides the built-in ones.
         terrain: The styles for a raster that turns out to hold heights, when `styles` is None.
         ramps: Colors in place of the styles' own: names of built-in ramps, color files, or `{name: ramp}`.
-            Every style is drawn once in each, and the ramp goes into the file name. A ramp that names no
-            values takes over the range of the colors it replaces. Without `styles`, classes and directions keep
-            their colors.
+            Every style is drawn once in each. A ramp that names no values takes over the range of the colors it
+            replaces. Without `styles`, classes and directions keep their colors.
         discrete: Do not blend the colors of the ramps. Every value takes the color of the nearest number in the
             legend, and every slope that of the nearest of the eight directions.
         style_changes: Attributes to change in whatever style is used, such as `{"transparent": (0,)}`.
@@ -176,7 +178,8 @@ def render_all(
     surface = None if water_color is None else parse_color(water_color)
     with gdal_env(GDAL_NUM_THREADS="ALL_CPUS"):
         known = catalog(packs)
-        chosen = [_style(style, known) for style in styles] if styles is not None else matching(os.fspath(path), known)
+        asked_for = list(styles or ())
+        chosen = [_style(s, known) for s in asked_for] if styles is not None else matching(os.fspath(path), known)
         smooth = not chosen[0].is_classes if chosen else None
         source = Source(path, band=band, nodata=nodata, srs=srs, unit=unit, smooth=smooth)
         waters = _waters(source, chosen, sea_level, ocean_mask, water_mask, own)
@@ -185,7 +188,8 @@ def render_all(
             raise GeoglyphError(f"{source.path} holds no data.")
         if not chosen:
             style, reason = choose(source, survey, known)
-            chosen = [_style(s, known) for s in terrain] if style.is_terrain else [style]
+            asked_for = list(terrain) if style.is_terrain else [style]
+            chosen = [_style(s, known) for s in asked_for]
             log.info('%s: drawn as "%s" because %s.', source.name, '", "'.join(s.name for s in chosen), reason)
             if survey.water and not any(s.water != "none" for s in chosen):  # no heights, so nothing is under water
                 waters = _waters(source, chosen, sea_level, ocean_mask, water_mask, own)
@@ -207,7 +211,8 @@ def render_all(
                 survey.low * source.meters,
             )
 
-        targets = _names(source, chosen, name, folder, fmt)
+        words = {style.partition("=")[2] for style in asked_for if isinstance(style, str)} - {""}
+        targets = _names(source, chosen, name, words, folder, fmt)
         grid = source.grid if basemap else source.grid.fitted(size)
         shrinker = Shrinker((source.grid.height, source.grid.width), (grid.height, grid.width), resampling)
         box = None
@@ -240,7 +245,7 @@ def render_all(
         try:
             _draw(source, grid, shrinker, light, waters, painters, canvases)
             return [
-                _finish(source, survey, painter, canvas, target, sidecar, box, info, legend_image)
+                _finish(source, survey, painter, canvas, *target, sidecar, box, info, legend_image)
                 for painter, canvas, target in zip(painters, canvases, targets)
             ]
         finally:
@@ -332,6 +337,8 @@ def _finish(
     painter: Painter,
     canvas: Canvas,
     target: Path,
+    kind: str,
+    raster: str,
     sidecar: str,
     box: KmlBox | None,
     info: Mapping[str, object] | None,
@@ -348,13 +355,15 @@ def _finish(
 
     # GDAL reads a KML without its rotation. Where that would show, an .aux.xml tells it the exact place.
     placed = sidecar == "aux" or (box is not None and box.miss_unrotated > 0.5 * max(dx, dy))
+    replaces = os.path.exists(target)
     canvas.save(target, texts=texts, place=placed)
     sidecars = [Path(f"{target}.aux.xml")] if placed else []
     layer = None
     if box is not None:
         facts = _facts(source, survey, painter, grid)
         layer = kml.Layer(
-            name=title,
+            kind=kind,
+            raster=raster,
             image=target,
             box=box,
             balloon=kml.balloon(source.name, style.label, style.description, legend, facts, info),
@@ -378,38 +387,38 @@ def _finish(
         beside = target.with_suffix(canvas.fmt.world)
         write_text(beside, world_file(grid))
         sidecars.append(beside)
+    others = [] if canvas.fmt.placed else [target.with_suffix(".kml"), target.with_suffix(canvas.fmt.world)]
+    beside = target.with_name(f"{target.stem}_legend.png")
     if legend_image:
         from .legend_image import draw_legend  # needs Pillow, which nothing else does
 
-        beside = target.with_name(f"{target.stem}_legend.png")
         draw_legend(legend, beside)
         sidecars.append(beside)
+    # Not removed, because somebody may have made or changed them.
+    left = [file.name for file in (*others, beside) if replaces and file not in sidecars and file.exists()]
+    if left:
+        log.warning("Files of an earlier picture lie beside %s and may not fit it: %s", target.name, ", ".join(left))
     return Rendering(style, target, tuple(sidecars), grid, legend, layer)
 
 
-def _facts(source: Source, survey: Survey, painter: Painter, grid: Grid) -> list[tuple[str, str, str | None]]:
-    """The table under the legend: source and picture side by side."""
+def _facts(source: Source, survey: Survey, painter: Painter, grid: Grid) -> list[tuple[str, list[str]]]:
+    """The details in a balloon: headings with lines, for the source, the picture and where they lie."""
 
-    def pixel(of: Grid) -> str:
-        return " x ".join(f"{v:,.0f}" if v >= 99.5 else f"{v:.3g}" for v in of.spacing)
+    def size(of: Grid) -> list[str]:
+        pixel = " x ".join(f"{v:,.0f}" if v >= 99.5 else f"{v:.3g}" for v in of.spacing)
+        return [f"{of.width:,} x {of.height:,} pixels", f"of {pixel} m"]
 
-    unit = f" {source.unit}" if source.unit else ""
+    raster = size(source.grid)
+    if painter.table is None or painter.style.is_terrain:
+        unit = f" {source.unit}" if source.unit else ""
+        raster.append(f"Values: {span(survey.low, survey.high)}{unit}")
+    if survey.voids:
+        raster.append(f"No data: {100 * survey.voids / survey.posts:.3g} %")
+    raster.append(f"Data type: {gdal.GetDataTypeName(source.band.DataType)}")
     code = source.grid.srs.GetAuthorityCode(None)
     system = source.grid.srs.GetName() + (f" ({source.grid.srs.GetAuthorityName(None)}:{code})" if code else "")
-    rows: list[tuple[str, str, str | None]] = [
-        ("Columns", f"{source.grid.width:,}", f"{grid.width:,}"),
-        ("Rows", f"{source.grid.height:,}", f"{grid.height:,}"),
-        ("Pixel (m)", pixel(source.grid), pixel(grid)),
-        ("Data type", gdal.GetDataTypeName(source.band.DataType), None),
-    ]
-    if painter.table is None or painter.style.is_terrain:
-        rows.append(("Values", f"{span(survey.low, survey.high)}{unit}", None))
-    if survey.voids:
-        rows.append(("No data", f"{100 * survey.voids / survey.posts:.3g} %", None))
-    rows.append(("Coordinates", system, None))
-    if source.heights:
-        rows.append(("Heights", source.heights, None))
-    return rows
+    facts = [("Source", raster), ("Picture", size(grid)), ("Coordinates", [system])]
+    return [*facts, ("Heights", [source.heights])] if source.heights else facts
 
 
 def _waters(
@@ -451,11 +460,15 @@ def _with_water(style: Style, color: tuple) -> Style:
 
 
 def _style(style: str | Style, known: Mapping[str, Style]) -> Style:
+    """A style by its name, which may have a word for the names of files and layers after a "="."""
     if isinstance(style, Style):
         return style
-    if style not in known:
-        raise GeoglyphError(f'There is no style "{style}". There are: {", ".join(known)}.')
-    return known[style]
+    name, equals, word = style.partition("=")
+    if name not in known:
+        raise GeoglyphError(f'There is no style "{name}". There are: {", ".join(known)}.')
+    if equals and not safe_name(word):
+        raise GeoglyphError(f'"{style}" needs a word after the "=".')
+    return replace(known[name], name=word, short=word) if word else known[name]
 
 
 def _format(name: str | None, basemap: bool):
@@ -478,18 +491,33 @@ def _sidecar(name: str | None, fmt) -> str:
     return name
 
 
-def _names(source: Source, chosen: list[Style], name: str | None, folder: Path, fmt) -> list[Path]:
-    """A file for each style. The one picture of the raster's own values keeps the raster's name."""
-    stem = source.name if name is None else safe_name(name)
-    if not stem:
+def _names(
+    source: Source, chosen: list[Style], name: str | None, words: set[str], folder: Path, fmt
+) -> list[tuple[Path, str, str]]:
+    """For each style the file, what kind of picture it is, and the raster it shows. The last two name the layer.
+
+    Variants of a style end alike, so that a new picture takes the place of the last. Drawn side by side, they get the
+    full names of their styles. Nothing is added to a `name` for one picture, nor to the name of a raster if only one
+    picture shows its own values. The `words` of the caller are always added.
+    """
+    base = source.name if name is None else safe_name(name)
+    if not base:
         raise GeoglyphError("The pictures need a name.")
     plain = sum(not style.is_terrain for style in chosen) == 1
     named = name is not None and len(chosen) == 1
-    stems = [stem if named or (plain and not style.is_terrain) else f"{stem}_{style.name}" for style in chosen]
-    if len(set(stems)) < len(stems):
-        raise GeoglyphError("Two of the styles have the same name, so they would write the same file.")
-    out = [folder / f"{stem}{fmt.suffix}" for stem in stems]
-    for file in out:
-        if file.exists() and os.path.exists(source.path) and os.path.samefile(file, source.path):
+    shorts, kinds = [style.short or style.name for style in chosen], [style.kind for style in chosen]
+    out = []
+    for style, short in zip(chosen, shorts):
+        if shorts.count(short) > 1 or kinds.count(style.kind) > 1:
+            style = replace(style, short=style.name)
+        ending, raster, own = safe_name(style.short or style.name).replace(" ", "-"), base, short in words
+        if own or name is not None:  # the name may have the word at its end already
+            raster = base.removesuffix(f"_{ending}") or base
+        bare = not own and (named or (plain and not style.is_terrain))
+        file = folder / f"{base if bare else f'{raster}_{ending}'}{fmt.suffix}"
+        if os.path.exists(file) and os.path.exists(source.path) and os.path.samefile(file, source.path):
             raise GeoglyphError(f"{file} is the source itself. Choose another folder or name.")
+        out.append((file, style.kind, raster))
+    if len({file for file, *_ in out}) < len(out):
+        raise GeoglyphError("Two of the styles have the same name, so they would write the same file.")
     return out

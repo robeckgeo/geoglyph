@@ -249,7 +249,9 @@ def _parser() -> argparse.ArgumentParser:
         usage="geoglyph render RASTER [RASTER ...] [options]",
     )
     render.add_argument("raster", nargs="+", help="raster to draw")
-    render.add_argument("-s", "--style", nargs="+", metavar="NAME", help="styles (default: what suits the raster)")
+    render.add_argument("-s", "--style", nargs="+", metavar="NAME[=WORD]",
+                        help="styles (default: what suits the raster). A word of your own for what one shows, such "
+                        "as an acronym, goes into the names of the file and of the layer in the KML")  # fmt: skip
     render.add_argument("--palette", metavar="FILE", help="draw classes with the names and colors in this file")
     render.set_defaults(run=_render)
 

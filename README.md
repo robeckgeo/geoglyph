@@ -253,6 +253,7 @@ transparent = [0]
 
 [gentle-slopes]
 extends = "slope"            # starts from another style
+short = "gentle"             # in names: dem_gentle.png, and the layer "Gentle: dem"
 ramp = [[0, "#FFFFFF"], [5, "#FDAE61"], [10, "#D7191C"]]
 discrete = true              # does not blend them
 
@@ -274,7 +275,16 @@ The built-in styles are [written the same way](src/geoglyph/packs/terrain.toml).
 | `tif` | yes | none needed | exact work in a GIS |
 | `cog` (default for `--basemap`) | yes | none needed | basemaps |
 
-Pictures are named after the raster, the style and the ramp if you name one: `dem_slope.png`, `dem_shaded-relief-turbo.png`. A mask or other raster drawn in one style of its own keeps its plain name.
+**Names** tell what a picture shows and not how it was drawn: `dem_relief.png`, `dem_slope.png`. So a new picture takes the place of the last one, also with other colors or options. A warning names what stays beside it from before, such as a legend. Only variants that are drawn together keep the full names of their styles and ramps, such as `dem_shaded-relief.png` and `dem_shaded-relief-prism.png`. A mask or other raster drawn in one style of its own keeps its plain name. Layers in a KML begin with what they show, as in `Relief: dem`, so a narrow list of layers still tells them apart.
+
+Both names take words of your own:
+
+```bash
+geoglyph render dem.tif --name coast                        # coast.png, layer "Relief: coast"
+geoglyph render dem.tif --style shaded-relief=SR slope=SL   # dem_SR.png, layer "SR: dem", and dem_SL.png
+```
+
+Styles in `--terrain` and `--rule` take such a word too, and a style pack can set one with `short`.
 
 `--sidecar` changes the sidecar: `kml`, `kmz` (one file with the picture inside), `aux` (`.aux.xml`), `world`, or `none`. `--legend` adds the legend as a PNG:
 
@@ -284,6 +294,7 @@ Pictures are named after the raster, the style and the ramp if you name one: `de
 - **Projected rasters:** a KML can only place a box and turn it. Geoglyph finds the box and the rotation that fit best, and warns if the picture ends up more than 1.5 pixels off. GDAL ignores the rotation, so an `.aux.xml` with the exact position comes along where that matters.
 - **Around a pole, and for most world maps,** no KML fits. The picture then gets an `.aux.xml` instead.
 - **Colors in a basemap:** blended colors and shading are stored as JPEG inside the GeoTIFF. That saves about four fifths of the space and changes colors less than the eye can see. Directions, classes, and discrete colors without shading are stored exactly.
+- **The balloon fits ArcGIS Earth,** which shows it in a window of 300 x 420 pixels, whatever the KML says. Long lists of classes, of discrete colors or of your own lines scroll there, but only down. *Settings > General > Auto-fit popup to content* lets the window grow with them. In ArcGIS Pro, right-click the layer in the *Contents* pane and choose *Show Pop-up*.
 - **Classification:** `--classification` puts a banner at the top and the bottom of the balloon. Without it there is none. Geoglyph never assumes a marking.
 
 ## How it is computed

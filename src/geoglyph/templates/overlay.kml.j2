@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
-{% macro overlay(layer, order, visible, open) %}
+{# One picture stands in the KML by itself. In a folder of its own, its name would be there twice, and the one that
+   opens the balloon would stay hidden until somebody opens the folder. The pictures of a collection stand in a
+   document, which is the outermost of their folders. #}
+{% macro overlay(layer, visible) %}
 <GroundOverlay>
   <name>{{ layer.name }}</name>
   <visibility>{{ visible }}</visibility>
@@ -15,9 +18,13 @@
     <range>{{ "%.0f" % layer.distance }}</range>
     <altitudeMode>clampToGround</altitudeMode>
   </LookAt>
+{% if tree %}
   <styleUrl>#balloon</styleUrl>
-  <gx:balloonVisibility>{{ open }}</gx:balloonVisibility>
-  <drawOrder>{{ order }}</drawOrder>
+{% else %}
+  <Style><BalloonStyle><text>$[description]</text></BalloonStyle></Style>
+{% endif %}
+  <gx:balloonVisibility>{{ 0 if tree else 1 }}</gx:balloonVisibility>
+  <drawOrder>0</drawOrder>
   <Icon><href>{{ layer.href }}</href></Icon>
   <LatLonBox>
     <north>{{ "%.10f" % layer.box.north }}</north>
@@ -30,29 +37,32 @@
   </LatLonBox>
 </GroundOverlay>
 {% endmacro %}
-{% macro folder(node) %}
+{% macro contents(node) %}
+{% for child in node.folders %}
 <Folder>
-  <name>{{ node.name }}</name>
-{% if node.one_at_a_time %}
+  <name>{{ child.name }}</name>
+{% if child.one_at_a_time %}
   <styleUrl>#one-at-a-time</styleUrl>
 {% endif %}
-{% for child in node.folders %}
-{{ folder(child) }}
+{{ contents(child) }}
+</Folder>
 {% endfor %}
 {% for layer in node.layers %}
-{{ overlay(layer, 0, 1 if loop.first or not node.one_at_a_time else 0, 0) }}
+{{ overlay(layer, 1 if loop.first or not node.one_at_a_time else 0) }}
 {% endfor %}
-</Folder>
 {% endmacro %}
-<Document>
-  <name>{{ name }}</name>
-  <open>1</open>
-  <Style id="balloon"><BalloonStyle><text>$[description]</text></BalloonStyle></Style>
 {% if tree %}
-  <Style id="one-at-a-time"><ListStyle><listItemType>radioFolder</listItemType></ListStyle></Style>
-{{ folder(tree) }}
-{% else %}
-{{ overlay(layer, 0, 1, 1) }}
+<Document>
+  <name>{{ tree.name }}</name>
+  <open>1</open>
+{% if tree.one_at_a_time %}
+  <styleUrl>#one-at-a-time</styleUrl>
 {% endif %}
+  <Style id="balloon"><BalloonStyle><text>$[description]</text></BalloonStyle></Style>
+  <Style id="one-at-a-time"><ListStyle><listItemType>radioFolder</listItemType></ListStyle></Style>
+{{ contents(tree) }}
 </Document>
+{% else %}
+{{ overlay(layer, 1) }}
+{% endif %}
 </kml>

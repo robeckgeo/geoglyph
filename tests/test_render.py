@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import math
+import re
 
 import numpy as np
 import pytest
@@ -31,8 +32,9 @@ def place(dataset):
 @pytest.mark.parametrize("style", TERRAIN)
 def test_every_terrain_style_draws(make_raster, hills, tmp_path, style):
     drawn = render(make_raster(hills(400, 300)), style, out_dir=tmp_path / "out", size=100, legend_image=True)
-    assert drawn.image.name == f"raster_{style}.png"
-    assert [s.name for s in drawn.sidecars] == [f"raster_{style}.kml", f"raster_{style}_legend.png"]
+    (word,) = [word for word in ("relief", "hillshade", "slope", "aspect") if word in style]
+    assert drawn.image.name == f"raster_{word}.png"
+    assert [s.name for s in drawn.sidecars] == [f"raster_{word}.kml", f"raster_{word}_legend.png"]
     pixels = read(drawn.image)
     assert pixels.shape[1:] == (100, 50)  # posts at 48 degrees north stand two thirds as far apart east to west
     assert opaque(drawn.image).all()
@@ -939,6 +941,18 @@ def test_a_projected_picture_is_exact_for_gdal_and_turned_for_a_globe(make_raste
     assert transform == pytest.approx((740000, 90, 0, 4550000, 0, -90)) and code == "32610"
 
 
+def test_the_balloon_names_the_facts(make_raster, tmp_path):
+    z = np.arange(1200, dtype=np.int16).reshape(30, 40)
+    z[:3] = -999
+    path = make_raster(z, nodata=-999, unit="ft", srs="EPSG:4326+3855")
+    html = render(path, "shaded-relief", out_dir=tmp_path, size=20).layer.balloon
+    for line in ("40 x 30 pixels", "of 20.6 x 30.9 m", "Values: 120 to 1,199 ft", "No data: 10 %", "Data type: Int16",
+                 "18 x 20 pixels", "of 45.7 x 46.3 m", "WGS 84 (EPSG:4326)", "EGM2008 height"):  # fmt: skip
+        assert f"<div>{line}</div>" in html, line
+    html = render(make_raster(z.astype(np.uint8), "codes.tif"), "categorical", out_dir=tmp_path).layer.balloon
+    assert "<div>Data type: Byte</div>" in html and "Values" not in html and "WGS 84 (EPSG:4326)</div>" in html
+
+
 def test_no_kml_around_a_pole(make_raster, hills, tmp_path, caplog):
     path = make_raster(hills(200, 200), srs="EPSG:3413", transform=(-1e6, 1e4, 0, 1e6, 0, -1e4))
     drawn = render(path, "hillshade", out_dir=tmp_path / "out", size=100)
@@ -1006,17 +1020,41 @@ def test_gdal_is_left_as_it_was(make_raster, hills, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "styles, name, files",
+    "styles, options, names",
     [
-        (["slope"], None, ["dem_slope"]), (["slope"], "N48W123", ["N48W123"]),
-        (["slope", "aspect"], "N48W123", ["N48W123_slope", "N48W123_aspect"]),
-        (["continuous"], None, ["dem"]), (["continuous", "slope"], None, ["dem", "dem_slope"]),
-        (["continuous", "height-above-ground"], None, ["dem_continuous", "dem_height-above-ground"]),
+        (["slope"], {}, {"dem_slope": "Slope: dem"}),
+        (["slope", "aspect"], {}, {"dem_slope": "Slope: dem", "dem_aspect": "Aspect: dem"}),
+        (["slope"], {"name": "N48"}, {"N48": "Slope: N48"}),
+        (["slope", "aspect"], {"name": "N48"}, {"N48_slope": "Slope: N48", "N48_aspect": "Aspect: N48"}),
+        # The raster's own values, by themselves and beside other pictures of them.
+        (["continuous"], {"ramps": ["turbo"]}, {"dem": "Values: dem"}),
+        (["continuous", "slope"], {}, {"dem": "Values: dem", "dem_slope": "Slope: dem"}),
+        (["continuous", "height-above-ground"], {}, {"dem_continuous": "Values: dem", "dem_height": "Height: dem"}),
+        # Variants of a style, by themselves and side by side.
+        (["shaded-relief"], {}, {"dem_relief": "Relief: dem"}),
+        (["shaded-relief-prism"], {"discrete": True}, {"dem_relief": "Relief: dem"}),
+        (["shaded-slope"], {"ramps": ["turbo"]}, {"dem_slope": "Slope: dem"}),
+        (["shaded-relief", "shaded-relief-prism", "slope"], {},
+         {"dem_shaded-relief": "Shaded-relief: dem", "dem_shaded-relief-prism": "Shaded-relief-prism: dem",
+          "dem_slope": "Slope: dem"}),
+        (["shaded-relief", Style.continuous("relief", "turbo", field="slope", title="Mine")], {},
+         {"dem_shaded-relief": "Shaded-relief: dem", "dem_relief": "Relief: dem"}),
+        (["continuous"], {"ramps": ["turbo", "magma"]},
+         {"dem_continuous-turbo": "Continuous-turbo: dem", "dem_continuous-magma": "Continuous-magma: dem"}),
+        # Words of the caller. A name can have them at its end already.
+        (["shaded-relief=SR"], {}, {"dem_SR": "SR: dem"}),
+        (["shaded-relief=SR"], {"name": "N48"}, {"N48_SR": "SR: N48"}),
+        (["shaded-relief=SR", "slope"], {"name": "N48_SR"}, {"N48_SR": "SR: N48", "N48_SR_slope": "Slope: N48_SR"}),
+        (["shaded-relief=SR"], {"ramps": ["turbo", "magma"]},
+         {"dem_SR-turbo": "SR-turbo: dem", "dem_SR-magma": "SR-magma: dem"}),
+        (["continuous=HT", "slope=a/b c"], {}, {"dem_HT": "HT: dem", "dem_a_b-c": "A/b c: dem"}),
+        (["continuous", "slope=SL"], {}, {"dem": "Values: dem", "dem_SL": "SL: dem"}),
     ],
 )  # fmt: skip
-def test_file_names(make_raster, hills, tmp_path, styles, name, files):
-    done = render_all(make_raster(hills(), "dem.tif"), styles, out_dir=tmp_path / "out", name=name, size=20)
-    assert [d.image.stem for d in done] == files
+def test_names_of_files_and_layers(make_raster, hills, tmp_path, styles, options, names):
+    done = render_all(make_raster(hills(), "dem.tif"), styles, out_dir=tmp_path / "out", size=20, **options)
+    assert {d.image.stem: d.layer.name for d in done} == names
+    assert {d.sidecars[0].stem: re.search("<name>(.*)</name>", d.sidecars[0].read_text())[1] for d in done} == names
 
 
 def test_no_file_is_written_twice_and_the_source_never(make_raster, hills, tmp_path):
@@ -1025,12 +1063,29 @@ def test_no_file_is_written_twice_and_the_source_never(make_raster, hills, tmp_p
         render_all(path, ["slope", "slope"], out_dir=tmp_path / "out")
     with pytest.raises(GeoglyphError, match="is the source itself"):
         render(path, "continuous", out_dir=path.parent, basemap=True)
+    other = render(make_raster(hills(), "dem_slope.tif"), "slope", out_dir=tmp_path / "out", size=20)
+    assert other.image.stem == "dem_slope_slope"  # "dem_slope" is what the slope of dem.tif is called
+
+
+def test_files_of_an_earlier_picture_are_mentioned(make_raster, hills, tmp_path, caplog):
+    path, out = make_raster(hills(), "dem.tif"), tmp_path / "out"
+    for style in "shaded-relief-prism", "shaded-relief":
+        render(path, style, out_dir=out, size=40, legend_image=True)
+    assert "earlier picture" not in caplog.text  # all of them were made again
+    render(path, "shaded-relief-prism", out_dir=out, size=20, sidecar="world")
+    assert "beside dem_relief.png and may not fit it: dem_relief.kml, dem_relief_legend.png" in caplog.text
+    assert (out / "dem_relief.kml").exists()  # it may be somebody's own
+    caplog.clear()
+    for _ in range(2):
+        render(path, "shaded-relief", out_dir=out, basemap=True)
+    assert [record.message.split(": ")[1] for record in caplog.records] == ["dem_relief_legend.png"]
 
 
 @pytest.mark.parametrize(
     "options, message",
     [
         ({"style": "nice"}, 'no style "nice"'), ({"image_format": "gif"}, 'no format "gif"'),
+        ({"style": "nice=SR"}, 'no style "nice"'), ({"style": "slope=?"}, "needs a word"),
         ({"sidecar": "txt"}, 'no sidecar "txt"'), ({"image_format": "tif", "sidecar": "kml"}, "its own position"),
         ({"resampling": "nice"}, 'no resampling "nice"'),
         ({"size": 0}, "at least 1 pixel"), ({"name": "?"}, "need a name"), ({"water_color": "nice"}, "not a color"),
@@ -1070,9 +1125,11 @@ def test_damaged_and_unwritable_files_are_explained(make_raster, tmp_path):
     path.write_bytes(path.read_bytes()[:200_000])
     with pytest.raises(GeoglyphError, match="Cannot read"):
         render(path, "slope", out_dir=tmp_path / "out")
-    with pytest.raises(GeoglyphError, match="Cannot write"):
-        render(make_raster(np.ones((9, 9), np.uint8), "ok.tif"), "continuous", out_dir=tmp_path / "out", name="n" * 300)
-    assert not list((tmp_path / "out").iterdir())
+    path = make_raster(np.ones((9, 9), np.uint8), "ok.tif")
+    for _ in "without the folder", "with it":
+        with pytest.raises(GeoglyphError, match="Cannot write"):
+            render(path, "continuous", out_dir=tmp_path / "out", name="n" * 300)
+        assert not list((tmp_path / "out").iterdir())
 
 
 def test_the_smallest_raster(make_raster, tmp_path):

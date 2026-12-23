@@ -33,8 +33,8 @@ class Style:
     """How to draw a raster.
 
     Attributes:
-        name: Short name, used on the command line and in file names.
-        title: Name for people, shown in the legend and in the KML.
+        name: Name on the command line.
+        title: Name for people, shown in the balloon and in the legend.
         description: One or two sentences for the balloon.
         field: What the colors stand for, one of FIELDS.
         colors: A ramp for a measure, or a palette for classes. A palette without classes is filled from
@@ -55,6 +55,8 @@ class Style:
             heights more than twice is always worked out that way.
         unit: Unit of the values, for the legend of a raster that names none.
         match: File name patterns that choose this style on their own, such as "*_WBM.tif".
+        short: What kind of picture it is, in a word or two such as "relief". The names of layers begin with it, and
+            those of files end with it. Without it, layers have the title there and files the name of the style.
     """
 
     name: str
@@ -73,6 +75,7 @@ class Style:
     derive_at: str = "source"
     unit: str = ""
     match: tuple[str, ...] = ()
+    short: str = ""
 
     def __post_init__(self):
         for attribute, allowed in (
@@ -133,6 +136,12 @@ class Style:
     @property
     def label(self) -> str:
         return self.title or self.name
+
+    @property
+    def kind(self) -> str:
+        """What kind of picture it is, as a layer in a KML says it."""
+        words = self.short or self.label
+        return words[:1].upper() + words[1:]
 
     @property
     def holds_sea(self) -> bool:
@@ -256,7 +265,7 @@ def _style(name: str, table: dict, folder: Path, known: Mapping[str, Style]) -> 
     start = known.get(base) or (_built_in if folder == _PACKS else built_in_styles()).get(base)
     if start is None:
         raise GeoglyphError(f'extends "{base}", which does not exist.')
-    changes = {"match": (), **table, "name": name}
+    changes = {"match": (), "short": "", **table, "name": name}
     if "colors" in table and table.get("field", start.field) == start.field:
         changes.setdefault("value_range", _range_for(start, table["colors"]))
     return replace(start, **changes)

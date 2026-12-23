@@ -2,6 +2,19 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
+## 0.1.2 (2026-12-23)
+
+- **Balloons fit the pop-up window of ArcGIS Earth.** It is 300 x 420 pixels, and a KML cannot change that. The details now stand beside the color bar and no longer below it. Elevation models need no scroll bars there, not even with a classification and a few lines of your own. Long lists of classes or discrete colors still scroll down, but nothing scrolls sideways.
+- **The KML of one picture holds nothing but that picture.** It used to lie in a folder of the same name. ArcGIS Earth and Google Earth show folders closed, so the link that opens the balloon was out of sight. The KML of a collection has one level of folders less, too.
+- **Layers begin with what they show:** `Relief: dem`, and no longer `dem: Shaded relief, rainbow`. A narrow list of layers still tells them apart.
+- **File names end with the same word,** `dem_relief.png` for every kind of shaded relief. Options and ramps are not in the name any more, so a new picture takes the place of the last one, and a warning names a legend or other file that stays beside it from before. Variants that are drawn together keep their full names, such as `dem_shaded-relief-prism.png`.
+- **New: words of your own in both names,** such as the acronyms of a program. `--style shaded-relief=SR` writes `dem_SR.png` and calls the layer `SR: dem`. The same goes for `--terrain`, `--rule` and Python. A style pack can set the word with `short`. For the file names of 0.1.1, write `--style shaded-relief=shaded-relief`.
+- A blended color bar in a balloon names every second or third number if there is no room for all of them.
+- Long file names in a balloon break after an underscore, and long links wrap.
+- The HTML of a balloon uses style classes, which makes the KML of a shaded relief about 40 % smaller. Colors and sizes of the legend stay in the table itself, for programs that leave out the style sheet.
+- Fixed: in a folder with `dem.tif` and `dem_slope.tif`, the second wrote over the slope picture of the first.
+- Fixed: a file name that is too long ended in a Python error if the folder was there already.
+
 ## 0.1.1 (2026-12-23)
 
 New options:

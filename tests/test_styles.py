@@ -157,6 +157,7 @@ def test_a_pack_of_your_own(tmp_path):
         """
 [heat]
 title = "Heat"
+short = "warmth"
 ramp = "heat.txt"
 unit = "K"
 stretch = [2, 98]
@@ -194,6 +195,8 @@ value_range = [0, 20]
     )
     styles = load_pack(pack)
     assert styles["heat"].stretch == (2, 98) and styles["heat"].colors.relative
+    assert (styles["heat"].kind, styles["land"].kind, styles["steep"].kind) == ("Warmth", "Land", "Slope")
+    assert styles["steep"].short == ""  # so that files are named after the style itself
     assert styles["land"].transparent == (1,) and isinstance(styles["land"].colors, Palette)
     assert styles["crops"].transparent == (1,) and styles["crops"].colors.classes[0].name == "Corn"
     assert styles["steep"].field == "slope" and styles["steep"].colors.steps and not styles["steep"].discrete

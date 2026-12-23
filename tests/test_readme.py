@@ -26,7 +26,7 @@ def commands():
 @pytest.mark.parametrize("words", commands(), ids=" ".join)
 def test_commands_are_valid(words):
     args = _parser().parse_args(words[1:])
-    assert set(getattr(args, "style", None) or []) <= set(built_in_styles())
+    assert {name.partition("=")[0] for name in getattr(args, "style", None) or []} <= set(built_in_styles())
 
 
 def test_the_pack_can_be_loaded(tmp_path):

@@ -15,10 +15,12 @@ import jinja2
 
 from .color import parse_color, to_hex
 from .grid import KmlBox
-from .legend import COMPASS_LETTERS, FADES_TO_WHITE, SEA_TITLE, Legend, color_strength
+from .legend import COMPASS_LETTERS, FADES_TO_WHITE, SEA_TITLE, Cell, Legend, color_strength
 
-#: Cells across the wheel of blended directions in a balloon.
-WHEEL_CELLS = 21
+#: Cells across the wheel of blended directions in a balloon, and the size of each in pixels.
+WHEEL_CELLS, WHEEL_CELL = 21, 4
+#: The height that the color bars of a balloon share, and the least that a label needs, in pixels.
+BARS_HEIGHT, LABEL_HEIGHT = 150, 12
 
 #: Banner colors of U.S. classification markings, by the words a marking starts with.
 BANNERS = (
@@ -46,18 +48,25 @@ class Layer:
     """A picture as a KML shows it.
 
     Attributes:
-        name: Its name in the list of places.
+        kind: What kind of picture it is, such as "Relief".
+        raster: The name of the raster it shows.
         image: The picture file.
         box: Its place on the globe.
         balloon: HTML of its balloon.
         distance: How far away the viewer stands, in meters.
     """
 
-    name: str
+    kind: str
+    raster: str
     image: Path
     box: KmlBox
     balloon: str
     distance: float
+
+    @property
+    def name(self) -> str:
+        """Its name in the list of layers. The kind stands first, so that a narrow list shows it too."""
+        return f"{self.kind}: {self.raster}"
 
     @property
     def longitude(self) -> float:
@@ -110,7 +119,7 @@ def balloon(
     title: str,
     description: str,
     legend: Legend,
-    facts: Sequence[tuple[str, str, str | None]],
+    facts: Sequence[tuple[str, Sequence[str]]],
     info: Mapping[str, object] | None = None,
 ) -> str:
     """The HTML of a balloon.
@@ -120,25 +129,52 @@ def balloon(
         title: What the picture shows.
         description: A sentence or two about it.
         legend: Its legend.
-        facts: Rows of (label, source, picture), or (label, value, None) for one that spans both.
-        info: Lines to show above the legend. "classification" becomes a banner instead.
+        facts: The details, as headings with lines.
+        info: Lines to show above the details. "classification" becomes a banner instead.
     """
     rows = {str(key): str(value) for key, value in (info or {}).items() if str(value).strip()}
     marking = next((value for key, value in rows.items() if key.lower() == "classification"), None)
+    notes = legend.note, FADES_TO_WHITE if len(legend.compass) > len(COMPASS_LETTERS) else ""
     return _filled(
         "balloon.html.j2",
         name=name,
         title=title,
         description=description,
         legend=legend,
+        bar=_bar(legend, legend.bar),
+        sea=_bar(legend, legend.sea),
         facts=facts,
         info=[(key, value) for key, value in rows.items() if key.lower() != "classification"],
         marking=marking_for(marking),
         compass=_compass(legend.compass),
-        fades=FADES_TO_WHITE,
+        wheel_cell=WHEEL_CELL,
+        notes=[note for note in notes if note],
         sea_title=SEA_TITLE,
         ink=_ink,
     )
+
+
+def _bar(legend: Legend, cells: Sequence[Cell]) -> list[tuple[str, int, str, int]]:
+    """One of the color bars as rows of a table: color, height, label, and how many rows the label takes.
+
+    A block of its own color is always high enough for its label. Where colors blend and there is no room for all
+    labels, every second or third is shown, counted from the level of the sea, and in any case the outer two.
+    """
+    if not cells:
+        return []
+    step, high = legend.step, BARS_HEIGHT / (len(legend.bar) + len(legend.sea))
+    if step == 1:
+        high = max(LABEL_HEIGHT, min(16, high))
+    count, every = (len(cells) - 1) // step + 1, math.ceil(LABEL_HEIGHT / (high * step))
+    zero = next((i for i in range(count) if cells[i * step].label == "0"), 0)
+    inner = {i for i in range(every, count - every) if (i - zero) % every == 0}
+    at = sorted(i * step for i in inner | {0, zero, count - 1})
+    rows = {a: b - a for a, b in zip(at, [*at[1:], len(cells)])}
+    edges = [round(high * i) for i in range(len(cells) + 1)]
+    return [
+        (cell.color, bottom - top, cell.label, rows.get(i, 0))
+        for i, (cell, top, bottom) in enumerate(zip(cells, edges, edges[1:]))
+    ]
 
 
 def _compass(colors: Sequence[str]) -> list[list[tuple[str, str]]]:
@@ -167,10 +203,10 @@ def _compass(colors: Sequence[str]) -> list[list[tuple[str, str]]]:
 
 def overlay_kml(layer: Layer, folder: Path) -> str:
     """The KML of one picture. Its file is meant to lie in `folder`."""
-    return _filled("overlay.kml.j2", name=layer.name, layer=_view(layer, folder), tree=None)
+    return _filled("overlay.kml.j2", layer=_view(layer, folder), tree=None)
 
 
-def tree_kml(name: str, tree: Folder, folder: Path) -> str:
+def tree_kml(tree: Folder, folder: Path) -> str:
     """One KML with every picture of a collection, in folders."""
 
     def views(node: Folder) -> dict:
@@ -181,7 +217,7 @@ def tree_kml(name: str, tree: Folder, folder: Path) -> str:
             "one_at_a_time": node.one_at_a_time,
         }
 
-    return _filled("overlay.kml.j2", name=name, layer=None, tree=views(tree))
+    return _filled("overlay.kml.j2", layer=None, tree=views(tree))
 
 
 def write_kmz(path: Path, kml: str, images: Sequence[Path], folder: Path) -> None:

@@ -1,86 +1,148 @@
-{# The balloon of one layer. Plain tables with colors on the cells: every globe and browser draws those alike. #}
+{# The balloon of one layer. It is made for the pop-up window of ArcGIS Earth, which no KML can resize: its page is
+   280 x 363 pixels, with margins of 8. So it is 248 pixels wide, which leaves room for a scroll bar, and the details
+   stand beside the colors where these are narrow. Old engines skip the width with min() and keep the one before.
+   A long name goes on in the next line after an underscore.
+   Plain tables with colors on the cells: every globe and browser draws those alike. What a legend cannot do without
+   stands in attributes, and the style sheet only adds to it, so it can still be read where a program leaves out the
+   style sheet. The rules stand in an HTML comment, so that a program that only takes away the tags around them does
+   not show them as text. The names of the classes begin with "gg-" to keep clear of those in the program's own page. #}
 {% macro banner() %}
 {% if marking %}
-<div style="background-color:{{ marking.color }};color:{{ marking.ink }};font-weight:bold;font-size:12px;text-align:center;padding:3px">{{ marking.text }}</div>
+<div class="gg-marking" align="center" style="background-color:{{ marking.color }};color:{{ marking.ink }}"><b>{{ marking.text }}</b></div>
 {% endif %}
 {% endmacro %}
-{% macro bar(cells) %}
-<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px">
-{% for cell in cells %}
-<tr><td bgcolor="{{ cell.color }}" style="width:28px;height:{{ legend.cell_height }}px;line-height:{{ legend.cell_height }}px;font-size:1px;border-left:1px solid #999999;border-right:1px solid #999999{% if loop.first %};border-top:1px solid #999999{% elif legend.step == 1 %};border-top:1px solid #FFFFFF{% endif %}{% if loop.last %};border-bottom:1px solid #999999{% endif %}">&nbsp;</td>
-{%- if loop.index0 % legend.step == 0 %}
-<td rowspan="{{ legend.step if not loop.last else 1 }}" valign="{{ 'middle' if legend.step == 1 else 'top' }}" style="padding-left:6px;line-height:11px">{{ cell.label }}</td>
-{%- endif %}
-</tr>
+{% macro color_bar(cells) %}
+<table class="gg-bar{% if legend.step == 1 %} gg-blocks{% endif %}" cellspacing="0" cellpadding="0" border="0">
+<tbody{% if legend.step > 1 %} valign="top"{% endif %}>
+{% for color, height, label, rows in cells %}
+<tr><td bgcolor="{{ color }}"{% if loop.first %} width="30"{% endif %} height="{{ height }}"></td>
+{%- if rows %}<td rowspan="{{ rows }}">{{ label }}</td>{% endif %}</tr>
 {% endfor %}
+</tbody>
 </table>
 {% endmacro %}
-<div style="width:280px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#222222">
-{{ banner() }}
-<div style="font-size:15px;font-weight:bold;color:#0D2F4B;margin:8px 0 2px 0;word-wrap:break-word">{{ name }}</div>
-<div style="font-weight:bold;margin-bottom:4px">{{ title }}</div>
-{% if description %}
-<div style="margin-bottom:8px">{{ description }}</div>
+{% macro colors() %}
+{% if legend.title and legend.title != title %}
+<b class="gg-scale">{{ legend.title }}</b>
 {% endif %}
-{% for key, value in info %}
-<div style="margin-bottom:3px"><b>{{ key }}:</b> {{ value }}</div>
-{% endfor %}
-{% if legend.title %}
-<div style="font-weight:bold;margin:10px 0 4px 0">{{ legend.title }}</div>
+{% if bar %}
+{{ color_bar(bar) }}
 {% endif %}
-{% if legend.bar %}
-{{ bar(legend.bar) }}
-{% endif %}
-{% if legend.sea %}
-<div style="font-weight:bold;margin:10px 0 4px 0">{{ sea_title }}</div>
-{{ bar(legend.sea) }}
+{% if sea %}
+<b class="gg-scale">{{ sea_title }}</b>
+{{ color_bar(sea) }}
 {% endif %}
 {% if compass | length == 3 %}
-<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px;text-align:center">
+<table class="gg-rose" cellspacing="1" cellpadding="0" border="0">
 {% for row in compass %}
-<tr>
+<tr align="center">
 {%- for color, letters in row %}
-<td bgcolor="{{ color }}" style="width:44px;height:26px;border:1px solid #FFFFFF;font-weight:bold;color:{{ ink(color) }}">{{ letters }}</td>
+<td bgcolor="{{ color }}" width="34" height="26"{% if ink(color) == "#FFFFFF" %} class="gg-light"{% endif %}>{{ letters }}</td>
 {%- endfor %}
 </tr>
 {% endfor %}
 </table>
 {% elif compass %}
-<table cellspacing="0" cellpadding="2" border="0" style="border-collapse:collapse;font-size:11px;font-weight:bold;text-align:center">
-<tr><td></td><td>N</td><td></td></tr>
-<tr><td>W</td><td><table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:1px;line-height:1px">
+<table class="gg-wheel" cellspacing="0" cellpadding="1" border="0">
+<tr align="center"><td></td><td>N</td><td></td></tr>
+<tr><td>W</td><td><table cellspacing="0" cellpadding="0" border="0">
 {% for row in compass %}
 {% set top = loop.first %}
-<tr>{% for color, _ in row %}<td{% if top %} width="6"{% endif %}{% if loop.first %} height="6"{% endif %}{% if color %} bgcolor="{{ color }}"{% endif %}></td>{% endfor %}</tr>
+<tr>{% for color, _ in row %}<td{% if top %} width="{{ wheel_cell }}"{% endif %}{% if loop.first %} height="{{ wheel_cell }}"{% endif %}{% if color %} bgcolor="{{ color }}"{% endif %}></td>{% endfor %}</tr>
 {% endfor %}
 </table></td><td>E</td></tr>
-<tr><td></td><td>S</td><td></td></tr>
+<tr align="center"><td></td><td>S</td><td></td></tr>
 </table>
-<div>{{ fades }}</div>
 {% endif %}
 {% if legend.entries %}
-<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate;border-spacing:0 3px;font-size:11px;margin-top:4px">
+<table class="gg-classes" cellspacing="2" cellpadding="0" border="0">
 {% for entry in legend.entries %}
-<tr><td{% if entry.color %} bgcolor="{{ entry.color }}"{% endif %} style="width:28px;height:13px;border:1px solid #999999;font-size:1px">&nbsp;</td>
-<td style="padding-left:6px">{{ entry.name }}{% if not entry.color %} (clear){% endif %}</td>
-<td align="right" style="padding-left:12px;color:#555555;white-space:nowrap">{{ entry.percent }}</td></tr>
+<tr><td{% if entry.color %} bgcolor="{{ entry.color }}"{% endif %} width="30"></td><td>{{ entry.name }}{% if not entry.color %} (clear){% endif %}</td><td align="right" nowrap>{{ entry.percent }}</td></tr>
 {% endfor %}
 </table>
 {% endif %}
-{% if legend.note %}
-<div style="margin-top:4px">{{ legend.note }}</div>
+{% endmacro %}
+{% macro own_lines() %}
+{% for key, value in info %}
+<div><b>{{ key }}:</b> {{ value }}</div>
+{% endfor %}
+{% endmacro %}
+{% macro group(heading, lines) %}
+<b class="gg-head">{{ heading }}</b>
+{% for line in lines %}
+<div>{{ line }}</div>
+{% endfor %}
+{% endmacro %}
+<style><!--
+.gg table{font-size:11px}
+.gg-name{margin:4px 0 2px;font-size:14px;word-wrap:break-word}
+.gg-name,.gg-head,.gg-more b{color:#0D2F4B}
+.gg-title{margin-bottom:2px}
+.gg-colors{margin-top:8px}
+.gg-details{font-size:11px;word-break:break-word}
+.gg-details>div+table{margin-top:6px}
+.gg-beside{padding-left:12px}
+.gg-head{display:block;margin-top:6px}
+.gg-head:first-child{margin-top:0}
+.gg-scale{display:block;margin-bottom:4px;font-size:12px}
+.gg-bar+.gg-scale{margin-top:8px}
+.gg-bar td{padding-left:6px;line-height:11px;white-space:nowrap}
+.gg-bar td[bgcolor],.gg-classes td:first-child{box-sizing:border-box;min-width:30px;padding:0;border:solid #999999}
+.gg-bar td[bgcolor]{border-width:0 1px}
+.gg-blocks tr td[bgcolor]{border-top:1px solid #FFFFFF}
+.gg-bar tr:first-child td[bgcolor]{border-top:1px solid #999999}
+.gg-bar tr:last-child td[bgcolor]{border-bottom:1px solid #999999}
+.gg-rose{font-weight:bold;color:#000000}
+.gg-light{color:#FFFFFF}
+.gg-wheel{font-weight:bold}
+.gg-classes{border-spacing:0 2px;margin-top:4px}
+.gg-classes td+td{padding-left:6px}
+.gg-classes td:first-child{height:12px;border-width:1px}
+.gg-classes td+td+td{padding-left:10px;color:#555555}
+.gg-more{margin-top:4px;font-size:11px}
+.gg-marking{margin-top:6px;padding:2px}
+.gg-marking:first-child{margin-top:0}
+--></style>
+<div class="gg" style="width:248px;width:min(248px,100%);font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#222222">
+{{ banner() }}
+<div class="gg-name"><b>{{ name | replace("_", "_<wbr>" | safe) }}</b></div>
+<div class="gg-title"><b>{{ title }}</b></div>
+{% if description %}
+<div>{{ description }}</div>
 {% endif %}
-<table cellspacing="0" cellpadding="3" border="0" style="border-collapse:collapse;font-size:11px;width:100%;margin:12px 0 8px 0">
-<tr bgcolor="#0D2F4B" style="color:#FFFFFF"><th align="left">Raster</th><th align="right">Source</th><th align="right">Picture</th></tr>
-{% for label, source, picture in facts %}
-<tr{% if loop.index0 % 2 %} bgcolor="#F2F2F2"{% endif %}><td>{{ label }}</td>
-{%- if picture is none %}
-<td colspan="2" align="right">{{ source }}</td>
-{%- else %}
-<td align="right">{{ source }}</td><td align="right">{{ picture }}</td>
-{%- endif %}
+{% if bar or sea or compass %}
+<table class="gg-colors" cellspacing="0" cellpadding="0" border="0">
+<tr valign="top"><td>
+{{ colors() }}
+</td><td class="gg-details gg-beside">
+{{ own_lines() }}
+{% for heading, lines in facts %}
+{{ group(heading, lines) }}
+{% endfor %}
+</td></tr>
+</table>
+{% else %}
+<div class="gg-colors">
+{{ colors() }}
+</div>
+<div class="gg-details gg-colors">
+{{ own_lines() }}
+<table cellspacing="0" cellpadding="0" border="0">
+<tr valign="top">
+{% for heading, lines in facts[:2] %}
+<td{% if not loop.first %} class="gg-beside"{% endif %}>
+{{ group(heading, lines) }}
+</td>
+{% endfor %}
 </tr>
-{% endfor %}
 </table>
+{% for heading, lines in facts[2:] %}
+<div class="gg-more"><b>{{ heading }}:</b> {{ lines | join(", ") }}</div>
+{% endfor %}
+</div>
+{% endif %}
+{% for note in notes %}
+<div class="gg-more">{{ note }}</div>
+{% endfor %}
 {{ banner() }}
 </div>

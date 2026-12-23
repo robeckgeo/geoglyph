@@ -74,13 +74,15 @@ def render_collection(
     places: dict[Path, list[Rendering]] = {}
     files = list(_rasters(root, out, recursive))
     alike = Counter((file.parent, file.stem.lower()) for file in files)
+    taken: set[tuple[Path, str]] = set()
     for file in files:
         choice = _choice(file, styles or {})
         if choice == ():
             continue
         target = out / file.parent.relative_to(root)
-        # Rasters that differ only in their extension would write over each other's pictures.
-        alone = alike[file.parent, file.stem.lower()] == 1
+        # Rasters that differ only in their extension would write over each other's pictures. So would one that is named
+        # like a picture of another, such as dem_slope.tif beside dem.tif.
+        alone = alike[file.parent, file.stem.lower()] == 1 and (target, file.stem.lower()) not in taken
         title = None if alone else f"{file.stem}_{file.suffix[1:]}"
         try:
             drawn = render_all(file, choice, out_dir=target, name=title, **options)
@@ -89,6 +91,7 @@ def render_collection(
             result.failures[file] = str(error)
             continue
         result.renderings += drawn
+        taken |= {(target, one.image.stem.lower()) for one in drawn}
         places.setdefault(file.parent.relative_to(root), []).extend(drawn)
     if not result.renderings and not result.failures:
         raise GeoglyphError(f"{root} holds no rasters to draw.")
@@ -96,7 +99,7 @@ def render_collection(
     kinds = {sidecar.suffix for drawn in result.renderings for sidecar in drawn.sidecars} & {".kml", ".kmz"}
     if kinds:
         suffix = kinds.pop()
-        text = kml.tree_kml(name, _tree(name, places), out)
+        text = kml.tree_kml(_tree(name, places), out)
         file_name = safe_name(name) or "collection"
         result.kml = out / f"{file_name}{suffix}"
         if any(result.kml in drawn.sidecars for drawn in result.renderings):
@@ -151,6 +154,6 @@ def _tree(name: str, places: Mapping[Path, list[Rendering]]) -> kml.Folder:
             if len(layers) == 1:
                 node.layers += layers
             else:
-                title = os.path.commonprefix([layer.name for layer in layers]).rstrip(" _-.:") or layers[0].name
+                title = os.path.commonprefix([layer.raster for layer in layers]).rstrip(" _-.") or layers[0].raster
                 node.folders.append(kml.Folder(title, layers, one_at_a_time=True))
     return top

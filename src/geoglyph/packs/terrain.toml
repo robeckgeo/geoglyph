@@ -2,6 +2,7 @@
 
 [shaded-relief]
 title = "Shaded relief"
+short = "relief"
 description = "Land colors stretched over the heights in this raster, with soft shading."
 field = "elevation"
 ramp = "timberline"
@@ -12,7 +13,8 @@ sea = "ocean"
 
 [shaded-relief-fixed]
 title = "Shaded relief, fixed colors"
-description = "The same color for the same height in every raster, up to 2,800 m. The sea is blue where there is one, and dry land below sea level fades from green to the reddish clay of a playa."
+short = "relief"
+description = "The same color for the same height in every raster, up to 2,800 m."
 field = "elevation"
 ramp = "timberline-dry"
 shade = "igor-squared"
@@ -21,6 +23,7 @@ sea = "ocean"
 
 [shaded-relief-dry]
 title = "Shaded relief, dry"
+short = "relief"
 description = "Fixed colors, with everything below sea level drawn as land."
 field = "elevation"
 ramp = "timberline-dry"
@@ -28,6 +31,7 @@ shade = "igor-squared"
 
 [shaded-relief-ocean]
 title = "Shaded relief, ocean"
+short = "relief"
 description = "Fixed colors, with everything at or below sea level drawn as sea."
 field = "elevation"
 ramp = "timberline-dry"
@@ -37,7 +41,8 @@ sea = "ocean"
 
 [shaded-relief-prism]
 title = "Shaded relief, rainbow"
-description = "Rainbow colors stretched over the heights in this raster, to bring out small differences. They are light enough to show the shading."
+short = "relief"
+description = "Rainbow colors stretched over the heights, to bring out small differences."
 field = "elevation"
 ramp = "prism"
 stretch = [0.1, 99.9]
@@ -47,6 +52,7 @@ sea = [[0, "#AADAFF"]]
 
 [hillshade]
 title = "Hillshade"
+short = "hillshade"
 description = "Light from the upper left, 45 degrees above the horizon."
 field = "none"
 shade = "hillshade"
@@ -55,6 +61,7 @@ sea = [[0, "#AADAFF"]]
 
 [hillshade-igor]
 title = "Hillshade, soft"
+short = "hillshade"
 description = "Igor's hillshade: level ground stays white and only slopes turned away from the light darken."
 field = "none"
 shade = "igor"
@@ -63,6 +70,7 @@ sea = [[0, "#AADAFF"]]
 
 [slope]
 title = "Slope"
+short = "slope"
 description = "Steepness of the ground."
 field = "slope"
 ramp = "slope"
@@ -71,6 +79,7 @@ sea = [[0, "#AADAFF"]]
 
 [shaded-slope]
 title = "Slope with shading"
+short = "slope"
 description = "Steepness of the ground, with soft shading."
 field = "slope"
 ramp = "slope"
@@ -80,6 +89,7 @@ sea = [[0, "#AADAFF"]]
 
 [aspect]
 title = "Aspect"
+short = "aspect"
 description = "The direction each slope faces."
 field = "aspect"
 ramp = "compass"

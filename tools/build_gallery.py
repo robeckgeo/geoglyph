@@ -38,7 +38,7 @@ STYLES = [
     "shaded-relief", "shaded-relief-fixed", "shaded-relief-prism", "aspect", "hillshade", "hillshade-igor",
     "slope", "shaded-slope",
 ]  # fmt: skip
-DISCRETE = ["shaded-relief", "slope", "aspect"]
+DISCRETE = ["shaded-relief=shaded-relief", "slope", "aspect"]  # the first with the full name of its style
 RAMPS = ["atlas", "alpenglow", "steppe", "elevation", "turbo", "tol-rainbow", "viridis", "magma"]
 DRY_RAMPS = ["atlas-dry", "alpenglow-dry", "steppe-dry"]
 SEA_RAMPS = ["timberline-sea", "timberline-ocean"]

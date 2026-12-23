@@ -28,8 +28,8 @@ def test_a_whole_folder(bundle, caplog):
     result = render_collection(bundle, styles=rules, size=30)
     names = sorted(str(d.image.relative_to(bundle / "PREVIEW").as_posix()) for d in result.renderings)
     assert names == [
-        "N48W122/N48W122_DTM_shaded-relief.png", "N48W122/N48W122_DTM_slope.png", "N48W123/AUX/N48W123_SRC.png",
-        "N48W123/AUX/N48W123_WBM.png", "N48W123/N48W123_DTM_shaded-relief.png", "N48W123/N48W123_DTM_slope.png",
+        "N48W122/N48W122_DTM_relief.png", "N48W122/N48W122_DTM_slope.png", "N48W123/AUX/N48W123_SRC.png",
+        "N48W123/AUX/N48W123_WBM.png", "N48W123/N48W123_DTM_relief.png", "N48W123/N48W123_DTM_slope.png",
     ]  # fmt: skip
     assert [file.name for file in result.failures] == ["broken.tif"]
     assert "broken.tif" in caplog.text
@@ -38,8 +38,10 @@ def test_a_whole_folder(bundle, caplog):
     assert result.kml == bundle / "PREVIEW" / "bundle.kml"
     links = [e.text for e in root.iter(f"{KML}href")]
     assert sorted(links) == names and all((result.kml.parent / link).is_file() for link in links)
-    folders = [e.find(f"{KML}name").text for e in root.iter(f"{KML}Folder")]
-    assert folders == ["bundle", "N48W122", "N48W123", "AUX"]
+    names = [e.find(f"{KML}name").text for tag in ("Document", "Folder") for e in root.iter(KML + tag)]
+    assert names == ["bundle", "N48W122", "N48W123", "AUX"]
+    layers = [e.find(f"{KML}name").text for e in root.iter(f"{KML}GroundOverlay")]
+    assert layers[:2] == ["Relief: N48W122_DTM", "Slope: N48W122_DTM"] and "Sources: N48W123_SRC" in layers
 
     again = render_collection(bundle, styles=rules, size=30)
     assert len(again.renderings) == len(result.renderings)  # the results of the first run are not drawn
@@ -50,7 +52,26 @@ def test_files_can_be_left_out(bundle, tmp_path):
     assert [d.image.name for d in result.renderings] == ["N48W123_SRC.png", "N48W123_WBM.png"]
     assert not result.failures
     flat = render_collection(bundle / "N48W123", recursive=False, size=20, out_dir=tmp_path / "flat")
-    assert [d.image.name for d in flat.renderings] == ["N48W123_DTM_shaded-relief.png"]
+    assert [d.image.name for d in flat.renderings] == ["N48W123_DTM_relief.png"]
+
+
+def test_a_word_for_heights_leaves_masks_alone(bundle, tmp_path):
+    result = render_collection(
+        bundle / "N48W123", terrain=["shaded-relief=SR", "slope"], size=20, out_dir=tmp_path / "out"
+    )
+    names = {d.image.name: d.layer.name for d in result.renderings}
+    assert names == {
+        "N48W123_DTM_SR.png": "SR: N48W123_DTM", "N48W123_DTM_slope.png": "Slope: N48W123_DTM",
+        "N48W123_SRC.png": "Classes: N48W123_SRC", "N48W123_WBM.png": "Classes: N48W123_WBM",
+    }  # fmt: skip
+
+
+def test_rasters_of_one_place_share_a_folder_named_after_them(make_raster, hills, tmp_path):
+    for place, west in ("N48W123", -123), ("N48W122", -122):
+        make_raster(hills(), f"in/{place}_DTM.tif", west=west, north=49)
+        make_raster(hills(), f"in/{place}_DSM.tif", west=west, north=49)
+    root = ElementTree.parse(render_collection(tmp_path / "in", terrain=["slope"], size=20).kml).getroot()
+    assert [e.find(f"{KML}name").text for e in root.iter(f"{KML}Folder")] == ["N48W122_D", "N48W123_D"]
 
 
 def test_rasters_that_differ_in_their_extension_only(make_raster, hills, tmp_path):
@@ -63,6 +84,18 @@ def test_rasters_that_differ_in_their_extension_only(make_raster, hills, tmp_pat
         "dem_img_hillshade.png", "dem_img_slope.png", "dem_tif_hillshade.png", "dem_tif_slope.png",
         "other_hillshade.png", "other_slope.png",
     ]  # fmt: skip
+
+
+def test_a_raster_named_like_the_picture_of_another(make_raster, hills, tmp_path):
+    make_raster(hills(), "in/DEM.tif")
+    make_raster(hills(), "in/dem_SLOPE.tif")  # Windows takes small and large letters for the same
+    result = render_collection(tmp_path / "in", styles={"dem_*": "continuous", "*": ["slope", "aspect"]}, size=20)
+    names = {d.image.name: d.layer.name for d in result.renderings}
+    assert names == {
+        "DEM_slope.png": "Slope: DEM",
+        "DEM_aspect.png": "Aspect: DEM",
+        "dem_SLOPE_tif.png": "Values: dem_SLOPE_tif",
+    }
 
 
 def test_a_name_that_is_no_file_name(make_raster, hills, tmp_path):

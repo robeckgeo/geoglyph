@@ -108,18 +108,26 @@ def test_one_picture_for_each_ramp(make_raster, hills, tmp_path, capsys):
     assert main([*call, "turbo", str(twin)]) == 1
     assert "same name" in capsys.readouterr().err
     drawn = geoglyph.render_all(path, ["slope"], out_dir=tmp_path / "out", ramps={"heat": [(0, "white"), (30, "red")]})
-    assert drawn[0].image.name == "raster_slope-heat.png" and drawn[0].legend.bar[-1].color == "#FFFFFF"
+    assert drawn[0].image.name == "raster_slope.png" and drawn[0].legend.bar[-1].color == "#FFFFFF"
+
+
+def test_words_of_your_own_go_into_the_names(make_raster, hills, tmp_path):
+    call = ["render", str(make_raster(hills(), "N48W123_DTM.tif")), "-q", "-o", str(tmp_path), "--size", "20"]
+    assert main([*call, "--name", "N48W123", "-s", "shaded-relief=SR", "slope=Steepness of the ground"]) == 0
+    for file, layer in ("SR", "SR"), ("Steepness-of-the-ground", "Steepness of the ground"):
+        assert f"<name>{layer}: N48W123</name>" in (tmp_path / f"N48W123_{file}.kml").read_text()
+    assert main([*call, "--terrain", "hillshade=HS"]) == 0 and (tmp_path / "N48W123_DTM_HS.png").is_file()
 
 
 def test_collection(make_raster, hills, tmp_path, capsys):
     make_raster(hills(), "in/a_DTM.tif")
     make_raster(np.eye(9, dtype=np.uint8), "in/b_mask.tif")
     make_raster(np.eye(9, dtype=np.uint8), "in/c_skip.tif")
-    call = ["collection", str(tmp_path / "in"), "--rule", "*_DTM.tif=slope,aspect", "--rule", "*_skip.tif=", "-q"]
+    call = ["collection", str(tmp_path / "in"), "--rule", "*_DTM.tif=slope=SL,aspect", "--rule", "*_skip.tif=", "-q"]
     assert main(call) == 0
     assert (tmp_path / "in" / "PREVIEW" / "in.kml").is_file()
     pictures = sorted(p.name for p in (tmp_path / "in" / "PREVIEW").glob("*.png"))
-    assert pictures == ["a_DTM_aspect.png", "a_DTM_slope.png", "b_mask.png"]
+    assert pictures == ["a_DTM_SL.png", "a_DTM_aspect.png", "b_mask.png"]
     assert capsys.readouterr().out.strip().endswith("in.kml")
 
 
@@ -153,11 +161,11 @@ def test_water_options_reach_the_picture(make_raster, tmp_path):
     assert main([*call, "--water-layer", "lakes"]) == 1
     bay = str(make_raster(np.full((40, 40), 1.5, np.float32), "bay.tif", west=-40, north=30))
     call = ["render", bay, "-q", "-s", "shaded-relief-fixed", "-o", str(tmp_path), "--sidecar", "none"]
-    assert main(call) == 0 and colors_in(tmp_path / "bay_shaded-relief-fixed.png") != {(170, 218, 255)}
+    assert main(call) == 0 and colors_in(tmp_path / "bay_relief.png") != {(170, 218, 255)}
     assert main([*call, "--sea-level", "2"]) == 0
-    assert colors_in(tmp_path / "bay_shaded-relief-fixed.png") == {(170, 218, 255)}
+    assert colors_in(tmp_path / "bay_relief.png") == {(170, 218, 255)}
     assert main([*call, "--sea-level", "2", "--ocean-mask", "none"]) == 0
-    assert colors_in(tmp_path / "bay_shaded-relief-fixed.png") != {(170, 218, 255)}
+    assert colors_in(tmp_path / "bay_relief.png") != {(170, 218, 255)}
 
 
 def test_styles(tmp_path, capsys):

@@ -1,5 +1,6 @@
 import re
 import xml.etree.ElementTree as ElementTree
+from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -16,13 +17,13 @@ LEGEND = Legend(
 )  # fmt: skip
 
 
-def layer(name="a", **more):
+def layer(raster="a", **more):
     options = {"image": Path("out/a.png"), "box": KmlBox(49, 48, -122, -123), "balloon": "<b>hi</b>", "distance": 1e5}
-    return Layer(name, **options | more)
+    return Layer("Relief", raster, **options | more)
 
 
 class Balanced(HTMLParser):
-    """Checks that every tag that opens also closes, in order."""
+    """Checks that every tag that opens also closes, in order. Its text is what a reader sees."""
 
     def __init__(self, text):
         super().__init__()
@@ -31,22 +32,27 @@ class Balanced(HTMLParser):
         assert not self.open
 
     def handle_starttag(self, tag, attrs):
-        self.open.append(tag)
+        if tag != "wbr":
+            self.open.append(tag)
 
     def handle_endtag(self, tag):
         assert self.open.pop() == tag
 
     def handle_data(self, data):
-        self.text.append(data.strip())
+        if self.open[-1:] != ["style"]:
+            self.text.append(data.strip())
 
 
 def test_a_balloon_says_what_it_is_given():
-    html = balloon("tile", "Relief", "About it.", LEGEND, [("Rows", "10", "5"), ("Type", "Byte", None)], {"By": "me"})
-    text = " ".join(Balanced(html).text)
-    for words in ("tile", "Relief", "About it.", "Heights (m)", "10", "Sea", "25 %", "Nothing", "(clear)", "A note.",
-                  "By:", "me", "Rows", "Byte"):  # fmt: skip
-        assert words in text
-    assert text.index("10") < text.index("Sea")
+    facts = [("Source", ["10 x 5 pixels", "Data type: Byte"]), ("Picture", ["2 x 1 pixels"]), ("Place", ["Here", "x"])]
+    for legend in LEGEND, replace(LEGEND, bar=()):
+        html = balloon("tile", "Relief", "About it.", legend, facts, {"By": "me"})
+        text = " ".join(Balanced(html).text)
+        for words in ("tile", "Relief", "About it.", "Heights (m)", "Sea", "25 %", "Nothing", "(clear)", "A note.",
+                      "By:", "me", "Source", "10 x 5 pixels", "Data type: Byte", "Picture", "2 x 1 pixels", "Place",
+                      "Here"):  # fmt: skip
+            assert text.count(words) == 1, words
+        assert text.index("Sea") < text.index("By:") < text.index("Source") < text.index("Picture")
 
 
 class Cells(Balanced):
@@ -72,6 +78,80 @@ class Cells(Balanced):
         super().handle_data(data)
         if self._open_rows and self._open_rows[-1]:
             self._open_rows[-1][-1][1] += data.strip()
+
+
+def test_details_stand_beside_a_color_bar_and_below_classes():
+    def rows(legend):
+        html = balloon("tile", "Relief", "", legend, [("Source", ["Byte"]), ("Picture", ["5"])], {"By": "me"})
+        return [[text for _, text in row] for row in Cells(html).rows]
+
+    assert ["Heights (m)", "By:meSourceBytePicture5"] in rows(replace(LEGEND, bar=LEGEND.bar[:1], step=1, entries=()))
+    assert rows(replace(LEGEND, bar=()))[-1] == ["SourceByte", "Picture5"]
+
+
+def test_a_program_that_only_takes_away_the_tags_of_the_style_sheet_does_not_show_it():
+    html = balloon("tile", "Relief", "About it.", LEGEND, [("Source", ["Byte"])], {"classification": "SECRET"})
+    bare = re.sub("</?style>", "", html)
+    assert bare != html and " ".join(Balanced(bare).text).split() == " ".join(Balanced(html).text).split()
+
+
+def test_a_heading_is_not_said_twice():
+    for title, times in ("Land cover", 1), ("Classes", 2):
+        legend = Legend(title=title, entries=(Entry("#0000FF", "Sea"),))
+        text = Balanced(balloon("tile", "Land cover", "", legend, [])).text
+        assert text.count("Land cover") == 1 and text.count("Classes") == times - 1
+
+
+def test_a_long_name_can_go_on_after_an_underscore():
+    html = balloon("N48_W123 & <b>_DEM", "Relief", "", Legend(), [])
+    assert ">N48_<wbr>W123 &amp; &lt;b&gt;_<wbr>DEM<" in html
+
+
+def test_the_style_sheet_has_the_classes_that_are_used_and_no_others():
+    used, defined = set(), set()
+    ring = ("#336699",) * 120
+    for legend in LEGEND, replace(LEGEND, step=1), Legend(compass=ring), Legend(compass=ring[:8]), Legend():
+        html = balloon("a", "b", "c", replace(legend, sea=legend.bar), [("d", ["e"])] * 3, {"classification": "SECRET"})
+        (sheet,) = re.findall("<style>(.*?)</style>", html, re.S)
+        defined |= set(re.findall(r"\.(gg[a-z-]*)", sheet))
+        used |= {name for names in re.findall('class="(.*?)"', html) for name in names.split()}
+        assert html.count(" style=") == 3  # the frame and the two banners
+    assert used == defined
+
+
+def color_bars(html):
+    """The rows of all color bars: height in pixels, label, and rows that the label takes."""
+    found = []
+    for height, rest in re.findall(r'<tr><td bgcolor="#\w+"(?: width="30")? height="(\d+)"></td>(.*)</tr>', html):
+        label = re.fullmatch(r'<td rowspan="(\d+)">(.*?)</td>', rest)
+        found.append((int(height), label[2] if label else None, int(label[1]) if label else 0))
+    return found
+
+
+@pytest.mark.parametrize("above, below, step", [(3, 0, 10), (8, 0, 4), (16, 3, 2), (17, 10, 2), (0, 11, 3), (40, 1, 2)])
+def test_a_blended_bar_keeps_its_height_and_shows_the_labels_that_fit(above, below, step):
+    texts = [str(i) for i in range(above, -below - 1, -1)]
+    cells = [Cell("#123456", texts[i // step] if i % step == 0 else "") for i in range((len(texts) - 1) * step + 1)]
+    for bar, sea in (cells, ()), (cells[: 2 * step + 1], cells[2 * step :]):  # also as two bars
+        rows = color_bars(balloon("tile", "Relief", "", Legend(bar=tuple(bar), step=step, sea=tuple(sea)), []))
+        assert len(rows) == len(bar) + len(sea) and abs(sum(height for height, *_ in rows) - 150) <= 1
+        assert sum(taken for *_, taken in rows) == len(rows)
+    rows = color_bars(balloon("tile", "Relief", "", Legend(bar=tuple(cells), step=step), []))
+    shown = [(sum(height for height, *_ in rows[:i]), label) for i, (_, label, _) in enumerate(rows) if label]
+    labels = [label for _, label in shown]
+    assert labels[0] == texts[0] and labels[-1] == texts[-1] and "0" in labels
+    gaps = [b - a for (a, x), (b, y) in zip(shown, shown[1:]) if "0" not in (x, y)]
+    assert min(gaps, default=12) >= 12
+    if 150 / len(cells) * step >= 12:
+        assert labels == texts
+
+
+@pytest.mark.parametrize("count, high", [(5, 16), (10, 15), (13, 12), (30, 12)])
+def test_a_block_of_color_always_has_its_label(count, high):
+    legend = Legend(bar=tuple(Cell("#123456", f"{i} m") for i in range(count)))
+    rows = color_bars(balloon("tile", "Relief", "", legend, []))
+    assert [label for _, label, _ in rows] == [f"{i} m" for i in range(count)]
+    assert {height for height, *_ in rows} == {high}
 
 
 def test_a_balloon_has_eight_directions_in_a_table():
@@ -118,7 +198,7 @@ def test_text_with_html_in_it_stays_text():
     text = overlay_kml(layer("R&D <1>", balloon=html), Path("out"))
     root = ElementTree.fromstring(text)
     overlay = root.find(f".//{KML}GroundOverlay")
-    assert overlay.find(f"{KML}name").text == "R&D <1>"
+    assert overlay.find(f"{KML}name").text == "Relief: R&D <1>"
     assert overlay.find(f"{KML}description").text == html
 
 
@@ -145,7 +225,9 @@ def test_no_marking_unless_the_caller_gives_one():
 def test_one_overlay_in_its_place():
     box = KmlBox(49, 48, -122, -123, rotation=-1.5)
     root = ElementTree.fromstring(overlay_kml(layer(box=box, image=Path("out/sub/my picture.png")), Path("out")))
-    (overlay,) = root.iter(f"{KML}GroundOverlay")
+    (overlay,) = root  # in no folder and no document, where its name would be hidden at first
+    assert overlay.tag == f"{KML}GroundOverlay" and overlay.find(f"{KML}name").text == "Relief: a"
+    assert overlay.find(f"{KML}Style/{KML}BalloonStyle/{KML}text").text == "$[description]"
     assert overlay.find(f"{KML}Icon/{KML}href").text == "sub/my picture.png"
     values = {part.tag.removeprefix(KML): float(part.text) for part in overlay.find(f"{KML}LatLonBox")}
     assert values == {"north": 49, "south": 48, "east": -122, "west": -123, "rotation": -1.5}
@@ -153,8 +235,18 @@ def test_one_overlay_in_its_place():
 
 def test_a_tree_shows_one_picture_of_a_place_at_a_time():
     tree = Folder("all", folders=[Folder("n48", [layer("a"), layer("b")], one_at_a_time=True)], layers=[layer("c")])
-    root = ElementTree.fromstring(tree_kml("all", tree, Path("out")))
+    root = ElementTree.fromstring(tree_kml(tree, Path("out")))
     seen = {o.find(f"{KML}name").text: o.find(f"{KML}visibility").text for o in root.iter(f"{KML}GroundOverlay")}
-    assert seen == {"a": "1", "b": "0", "c": "1"}
-    links = [f.find(f"{KML}styleUrl") is not None for f in root.iter(f"{KML}Folder")]
-    assert links == [False, True]
+    assert seen == {"Relief: a": "1", "Relief: b": "0", "Relief: c": "1"}
+    (document,), (folder,) = root, root.iter(f"{KML}Folder")
+    assert document.find(f"{KML}name").text == "all" and folder.find(f"{KML}name").text == "n48"
+    assert document.find(f"{KML}styleUrl") is None and folder.find(f"{KML}styleUrl").text == "#one-at-a-time"
+    styles = {f"#{style.get('id')}" for style in document.iter(f"{KML}Style")}
+    assert {link.text for link in root.iter(f"{KML}styleUrl")} == styles
+
+
+def test_the_document_of_pictures_of_one_place_shows_one_at_a_time():
+    root = ElementTree.fromstring(tree_kml(Folder("all", [layer("a"), layer("b")], one_at_a_time=True), Path("out")))
+    (document,) = root
+    assert document.find(f"{KML}styleUrl").text == "#one-at-a-time" and not [*root.iter(f"{KML}Folder")]
+    assert [e.text for e in root.iter(f"{KML}visibility")] == ["1", "0"]

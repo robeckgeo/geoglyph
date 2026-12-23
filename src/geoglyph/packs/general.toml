@@ -2,6 +2,7 @@
 
 [height-above-ground]
 title = "Height above ground"
+short = "height"
 description = "Trees and buildings above the bare ground. Clear where there are none."
 ramp = "canopy"
 unit = "m"
