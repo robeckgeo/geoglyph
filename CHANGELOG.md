@@ -14,6 +14,7 @@ This project follows [semantic versioning](https://semver.org/).
 - The HTML of a balloon uses style classes, which makes the KML of a shaded relief about 40 % smaller. Colors and sizes of the legend stay in the table itself, for programs that leave out the style sheet.
 - Fixed: in a folder with `dem.tif` and `dem_slope.tif`, the second wrote over the slope picture of the first.
 - Fixed: a file name that is too long ended in a Python error if the folder was there already.
+- Fixed: Windows does not replace a file that another program has open. Geoglyph now names the file and the reason. Before, Python showed its own error, and a half-finished KML stayed behind.
 
 ## 0.1.1 (2026-12-23)
 

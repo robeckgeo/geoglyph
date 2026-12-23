@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import os
 import textwrap
 from pathlib import Path
 
@@ -11,6 +10,7 @@ import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 from .legend import COMPASS_LETTERS, SEA_TITLE, Cell, Legend, color_strength
+from .writers import move_into_place
 
 INK, FAINT, PAPER = "#222222", "#777777", "#FFFFFF"
 MARGIN, ROW, LINE, SWATCH = 12, 20, 14, 30
@@ -99,7 +99,7 @@ def draw_legend(legend: Legend, path: Path, scale: int = 2) -> None:
 
     part = path.with_name(f".{path.name}.part")
     image.save(part, "PNG", optimize=True)
-    os.replace(part, path)
+    move_into_place(part, path)
 
 
 def _blended(colors: np.ndarray, each: int) -> np.ndarray:

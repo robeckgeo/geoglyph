@@ -1,7 +1,9 @@
 import hashlib
 import logging
 import math
+import os
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -210,6 +212,7 @@ def test_the_overviews_of_a_basemap_are_made_as_asked(make_raster, hills, tmp_pa
         made, expected = (d.GetRasterBand(1).GetOverview(0).ReadAsArray().astype(int) for d in (picture, copy))
         slack = 0 if how in ("nearest", "mode") else 1
         assert made.shape == expected.shape == (350, 350) and np.abs(made - expected).max() <= slack
+        picture = copy = None  # closed, because Windows does not replace a file that is open
 
 
 @pytest.mark.parametrize("image_format", ["png", "webp", "tif", "cog"])
@@ -1065,6 +1068,26 @@ def test_no_file_is_written_twice_and_the_source_never(make_raster, hills, tmp_p
         render(path, "continuous", out_dir=path.parent, basemap=True)
     other = render(make_raster(hills(), "dem_slope.tif"), "slope", out_dir=tmp_path / "out", size=20)
     assert other.image.stem == "dem_slope_slope"  # "dem_slope" is what the slope of dem.tif is called
+
+
+@pytest.mark.parametrize("held", ["dem_slope.png", "dem_slope.kml", "dem_slope.kmz", "dem_slope_legend.png"])
+def test_a_file_that_another_program_has_open_is_named(make_raster, hills, tmp_path, monkeypatch, held):
+    path, out = make_raster(hills(), "dem.tif"), tmp_path / "out"
+    options = {"out_dir": out, "size": 20, "legend_image": True, "sidecar": "kmz" if "kmz" in held else "kml"}
+    render(path, "slope", **options)
+    before, move = (out / held).read_bytes(), os.replace
+
+    def locked(part, target):
+        if Path(target).name == held:
+            raise PermissionError(13, "Access is denied")
+        move(part, target)
+
+    with open(out / held, "rb"):  # which is enough on Windows
+        if os.name != "nt":
+            monkeypatch.setattr(os, "replace", locked)
+        with pytest.raises(GeoglyphError, match=f"{held}: Access is denied. Another program may have it open"):
+            render(path, "slope", **options | {"style_changes": {"title": "Steepness"}})
+    assert (out / held).read_bytes() == before and not [f for f in out.iterdir() if f.name.startswith(".")]
 
 
 def test_files_of_an_earlier_picture_are_mentioned(make_raster, hills, tmp_path, caplog):

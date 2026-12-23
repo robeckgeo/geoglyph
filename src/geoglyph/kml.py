@@ -16,6 +16,7 @@ import jinja2
 from .color import parse_color, to_hex
 from .grid import KmlBox
 from .legend import COMPASS_LETTERS, FADES_TO_WHITE, SEA_TITLE, Cell, Legend, color_strength
+from .writers import move_into_place
 
 #: Cells across the wheel of blended directions in a balloon, and the size of each in pixels.
 WHEEL_CELLS, WHEEL_CELL = 21, 4
@@ -228,7 +229,7 @@ def write_kmz(path: Path, kml: str, images: Sequence[Path], folder: Path) -> Non
             archive.writestr("doc.kml", kml)
             for image in images:
                 archive.write(image, Path(os.path.relpath(image, folder)).as_posix(), zipfile.ZIP_STORED)
-        os.replace(part, path)
+        move_into_place(part, path)
     finally:
         part.unlink(missing_ok=True)
 

@@ -159,10 +159,10 @@ class Canvas:
             with gdal.config_options({"GDAL_PAM_ENABLED": "YES" if place else "NO"}, thread_local=True):
                 copy = driver.CreateCopy(str(part), self.dataset, strict=0, options=self._options(texts))
                 copy = None  # noqa: F841 - closes the file
-            os.replace(part, path)
+            move_into_place(part, path)
             aux, aux_part = Path(f"{path}.aux.xml"), Path(f"{part}.aux.xml")
             if place:
-                os.replace(aux_part, aux)
+                move_into_place(aux_part, aux)
             else:
                 aux.unlink(missing_ok=True)  # one left from an earlier run would no longer fit
         except RuntimeError as error:
@@ -198,6 +198,20 @@ class Canvas:
             self._path = None
 
 
+def move_into_place(part: Path, path: Path) -> None:
+    """Gives a finished file its name, in the place of an older file if there is one.
+
+    Windows does not allow that while another program has the older one open.
+    """
+    try:
+        os.replace(part, path)
+    except OSError as error:
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+        hint = " Another program may have it open." if os.path.exists(path) else ""
+        raise GeoglyphError(f"Cannot write {path}: {error.strerror}.{hint}") from error
+
+
 def write_text(path: Path, text: str) -> None:
     """Writes a text file in one step."""
     write_bytes(path, text.encode("utf-8"))
@@ -207,7 +221,7 @@ def write_bytes(path: Path, data: bytes) -> None:
     """Writes a file in one step."""
     part = path.with_name(f".{path.name}.part")
     part.write_bytes(data)
-    os.replace(part, path)
+    move_into_place(part, path)
 
 
 def world_file(grid: Grid) -> str:
