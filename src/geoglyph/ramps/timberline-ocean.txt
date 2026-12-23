@@ -1,0 +1,28 @@
+# Timberline over the depths of ocean, from 11,000 m below to 2,800 m above sea level, in meters.
+# For global elevation models that hold the depth of the sea.
+# It goes by height alone, so dry land below sea level comes out blue. The surface of the sea is 0 in most elevation
+# models, so land starts a centimeter higher.
+# sea: 0
+-11000 89 80 143
+-6000 97 114 184
+-4000 100 140 207
+-2500 107 163 222
+-1000 125 186 235
+-200 147 204 242
+0 170 218 255
+0.01 150 187 149
+100 172 205 167
+200 188 216 177
+300 207 226 182
+400 222 232 182
+600 232 226 170
+800 227 206 145
+1000 217 186 129
+1200 203 166 122
+1400 192 154 126
+1600 183 161 150
+1800 174 174 178
+2000 178 186 196
+2200 197 204 213
+2400 215 222 228
+2800 248 248 249

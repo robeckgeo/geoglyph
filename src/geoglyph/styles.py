@@ -39,6 +39,8 @@ class Style:
         field: What the colors stand for, one of FIELDS.
         colors: A ramp for a measure, or a palette for classes. A palette without classes is filled from
             the raster itself.
+        discrete: Do not blend the colors of the ramp. Every value takes the color of the nearest number in the
+            legend.
         shade: What shades the colors, one of SHADES.
         water: How the sea is found, one of WATER. For elevation models only.
         sea: Colors of the sea by height in meters. Where the land colors are stretched over a raster, these are
@@ -49,7 +51,8 @@ class Style:
         transparent: Values that are left clear.
         transparent_up_to: Everything at or below this value is left clear.
         derive_at: "source" works slope, aspect and shading out at full resolution and shrinks the result.
-            "preview" shrinks the heights first, which keeps a map of directions free of speckle.
+            "preview" shrinks the heights first, which keeps a map of directions free of speckle. Shading that counts
+            heights more than twice is always worked out that way.
         unit: Unit of the values, for the legend of a raster that names none.
         match: File name patterns that choose this style on their own, such as "*_WBM.tif".
     """
@@ -59,6 +62,7 @@ class Style:
     description: str = ""
     field: str = "value"
     colors: Ramp | Palette | None = None
+    discrete: bool = False
     shade: str = ""
     water: str = "none"
     sea: Ramp | None = None
@@ -85,13 +89,13 @@ class Style:
             raise GeoglyphError(f'Style "{self.name}" needs a ramp or classes.')
         if self.field == "none" and (self.colors is not None or not self.shade):
             raise GeoglyphError(f'Style "{self.name}" is shading alone. It takes no colors, and needs a shade.')
-        if (self.transparent or self.transparent_up_to is not None) and self.is_terrain and not self.is_classes:
+        if (self.transparent or self.transparent_up_to is not None) and self.is_terrain:
             raise GeoglyphError(f'Style "{self.name}" is made from heights. Only values and classes can be left clear.')
         if self.transparent_up_to is not None and self.is_classes:
             raise GeoglyphError(f'Style "{self.name}": list the classes to leave clear in transparent.')
         if self.sea is not None and self.sea.relative:
             raise GeoglyphError(f'Style "{self.name}": sea takes colors at heights in meters, not in percent.')
-        if self.field in ("elevation", "slope") and isinstance(self.colors, Palette):
+        if self.is_terrain and self.is_classes:
             raise GeoglyphError(f'Style "{self.name}": {self.field} takes a ramp, not classes.')
 
     @classmethod
@@ -130,6 +134,16 @@ class Style:
     def label(self) -> str:
         return self.title or self.name
 
+    @property
+    def holds_sea(self) -> bool:
+        """Whether the ramp has the colors of the sea in it, below those of the land."""
+        return isinstance(self.colors, Ramp) and self.colors.sea is not None
+
+    @property
+    def sea_colors(self) -> Ramp | None:
+        """The colors of the sea: the ramp's own if it has some, or else those in `sea`."""
+        return self.colors.part(self.colors.sea, above=False) if self.holds_sea else self.sea
+
 
 def load_ramp(ramp: str | os.PathLike | Iterable | Ramp, folder: Path | None = None, steps: bool = False) -> Ramp:
     """A ramp by its built-in name, from a color file, or from (value, color) pairs."""
@@ -147,6 +161,9 @@ def load_ramp(ramp: str | os.PathLike | Iterable | Ramp, folder: Path | None = N
         raise GeoglyphError(f"{file} lists classes, not a ramp.")
     if file == built_in:  # its first line says what it looks like and who made it
         colors = replace(colors, description=file.read_text(encoding="utf-8").partition("\n")[0].lstrip("# "))
+        dry = file.with_stem(f"{file.stem}-dry")
+        if dry.is_file():  # the same colors at fixed heights, which go on below sea level
+            colors = replace(colors, below=read_colors(dry).part(0, above=False))
     return colors
 
 
@@ -155,10 +172,10 @@ def built_in_ramps() -> dict[str, Ramp]:
     return {name: load_ramp(name) for name in sorted(file.stem for file in _RAMPS.glob("*.txt"))}
 
 
-def load_ramps(ramps: Iterable[str | os.PathLike] | Mapping[str, object], steps: bool = False) -> dict[str, Ramp]:
+def load_ramps(ramps: Iterable[str | os.PathLike] | Mapping[str, object]) -> dict[str, Ramp]:
     """Several ramps by name. One that comes without a name takes that of its file."""
     pairs = list(ramps.items()) if isinstance(ramps, Mapping) else [(Path(ramp).stem, ramp) for ramp in ramps]
-    out = {name: load_ramp(ramp, steps=steps) for name, ramp in pairs}
+    out = {name: load_ramp(ramp) for name, ramp in pairs}
     if len(out) < len(pairs):
         raise GeoglyphError("Two of the ramps have the same name, so they would write the same file.")
     return out
@@ -167,11 +184,11 @@ def load_ramps(ramps: Iterable[str | os.PathLike] | Mapping[str, object], steps:
 def in_ramps(styles: Iterable[Style], ramps: Mapping[str, Ramp], only_measures: bool = False) -> list[Style]:
     """Every style in every one of the ramps, in place of its own colors. Its name and title say in which.
 
-    With `only_measures`, styles that show classes or shading alone stay as they are.
+    With `only_measures`, styles that show classes, directions or shading alone stay as they are.
     """
     out = []
     for style in styles:
-        if only_measures and not isinstance(style.colors, Ramp):
+        if only_measures and (style.field == "aspect" or not isinstance(style.colors, Ramp)):
             out.append(style)
             continue
         for name, ramp in ramps.items():
@@ -196,9 +213,9 @@ def load_pack(path: str | os.PathLike) -> dict[str, Style]:
 
     Each table is one style, with the attributes of :class:`Style` as keys. In place of `colors` it has
     `ramp` (a built-in name, a file beside the TOML, or a list of [value, color]) or `classes` (a list of
-    [code, name, color], or a file). `steps = true` keeps the colors of a ramp from blending. `extends`
-    starts from another style, in the same file or built in. A ramp that names no values takes over the range
-    of the one it replaces.
+    [code, name, color], or a file). With `steps = true`, each color of the ramp holds from its value up to the
+    next. `extends` starts from another style, in the same file or built in. A ramp that names no values takes
+    over the range of the one it replaces.
     """
     file = Path(path)
     try:

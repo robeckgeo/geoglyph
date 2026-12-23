@@ -82,7 +82,7 @@ def _qgis_library(ramps: Mapping[str, Ramp]) -> str:
     root = ElementTree.Element("qgis_style", version="2")
     folder = ElementTree.SubElement(root, "colorramps")
     for name, ramp in ramps.items():
-        first, *inner, last = [(f"{share:.6g}", ",".join(map(str, color))) for share, color in _stops(ramp)]
+        first, *inner, last = [(f"{share:.10g}", ",".join(map(str, color))) for share, color in _stops(ramp)]
         item = ElementTree.SubElement(folder, "colorramp", name=_ends(name, ramp), type="gradient", tags="Geoglyph")
         entries = ElementTree.SubElement(item, "Option", type="Map")
         for key, value in {
@@ -174,6 +174,6 @@ def _arcgis_ramp(ramp: Ramp) -> str:
         if stop > start:  # where the color jumps, one value has two
             ends = {"fromColor": written(low), "toColor": written(high)}
             parts.append({"type": "CIMLinearContinuousColorRamp", "colorSpace": space, **ends})
-            weights.append(round(stop - start, 6))
+            weights.append(round(stop - start, 10))
     whole = {"type": "CIMMultipartColorRamp", "colorSpace": space, "colorRamps": parts, "weights": weights}
     return json.dumps(whole, separators=(",", ":"))

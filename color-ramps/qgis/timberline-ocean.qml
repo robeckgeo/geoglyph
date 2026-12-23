@@ -1,14 +1,17 @@
 <!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
 <qgis styleCategories="Symbology">
   <pipe>
-    <rasterrenderer type="singlebandpseudocolor" band="1" opacity="1" alphaBand="-1" classificationMin="-430" classificationMax="2800">
+    <rasterrenderer type="singlebandpseudocolor" band="1" opacity="1" alphaBand="-1" classificationMin="-11000" classificationMax="2800">
       <rastershader>
-        <colorrampshader colorRampType="INTERPOLATED" classificationMode="1" clip="0" minimumValue="-430" maximumValue="2800">
-          <item value="-430" label="-430" color="#CFA484" alpha="255" />
-          <item value="-100" label="-100" color="#E5C49E" alpha="255" />
-          <item value="-10" label="-10" color="#ECDCBD" alpha="255" />
-          <item value="-2" label="-2" color="#EDE2C6" alpha="255" />
-          <item value="-1" label="-1" color="#96BB95" alpha="255" />
+        <colorrampshader colorRampType="INTERPOLATED" classificationMode="1" clip="0" minimumValue="-11000" maximumValue="2800">
+          <item value="-11000" label="-11000" color="#59508F" alpha="255" />
+          <item value="-6000" label="-6000" color="#6172B8" alpha="255" />
+          <item value="-4000" label="-4000" color="#648CCF" alpha="255" />
+          <item value="-2500" label="-2500" color="#6BA3DE" alpha="255" />
+          <item value="-1000" label="-1000" color="#7DBAEB" alpha="255" />
+          <item value="-200" label="-200" color="#93CCF2" alpha="255" />
+          <item value="0" label="0" color="#AADAFF" alpha="255" />
+          <item value="0.01" label="0.01" color="#96BB95" alpha="255" />
           <item value="100" label="100" color="#ACCDA7" alpha="255" />
           <item value="200" label="200" color="#BCD8B1" alpha="255" />
           <item value="300" label="300" color="#CFE2B6" alpha="255" />

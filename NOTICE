@@ -3,7 +3,8 @@ Copyright (c) 2026, Eric Robeck. MIT License, see LICENSE.
 
 Parts that come from others:
 
-Color ramps "blues", "canopy", "greens", "purple-white-green", "red-white-blue", "reds" and "slope"
+Color ramps "blues", "canopy", "greens", "ndvi", "purple-white-green", "purples", "red-white-blue",
+"red-yellow-green", "reds", "slope" and "yellow-orange-red"
 (src/geoglyph/ramps, and in the formats of other programs in color-ramps)
     This product includes color specifications and designs developed by Cynthia Brewer
     (https://colorbrewer2.org/). Copyright (c) 2002 Cynthia Brewer, Mark Harrower, and The Pennsylvania

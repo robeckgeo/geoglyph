@@ -1,0 +1,20 @@
+# Vegetation index NDVI: blue below 0, white at 0, green above. Blues and Greens from ColorBrewer 2.0 by Cynthia Brewer (Apache License 2.0).
+# The two are joined at pure white, each over a length of 1.
+# center: 0
+-1 8 48 107
+-0.875 8 81 156
+-0.75 33 113 181
+-0.625 66 146 198
+-0.5 107 174 214
+-0.375 158 202 225
+-0.25 198 219 239
+-0.125 222 235 247
+0 255 255 255
+0.125 229 245 224
+0.25 199 233 192
+0.375 161 217 155
+0.5 116 196 118
+0.625 65 171 93
+0.75 35 139 69
+0.875 0 109 44
+1 0 68 27

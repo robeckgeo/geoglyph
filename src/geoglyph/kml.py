@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -14,7 +15,10 @@ import jinja2
 
 from .color import parse_color
 from .grid import KmlBox
-from .legend import COMPASS_LETTERS, Legend
+from .legend import COMPASS_LETTERS, LEVEL_IS_WHITE, Legend
+
+#: Cells across the wheel of blended directions in a balloon.
+WHEEL_CELLS = 21
 
 #: Banner colors of U.S. classification markings, by the words a marking starts with.
 BANNERS = (
@@ -130,10 +134,33 @@ def balloon(
         facts=facts,
         info=[(key, value) for key, value in rows.items() if key.lower() != "classification"],
         marking=marking_for(marking),
-        cell_height=max(5, round(12 / legend.step)) if legend.bar else 0,
-        letters=COMPASS_LETTERS,
+        compass=_compass(legend.compass),
+        level_is_white=LEVEL_IS_WHITE,
         ink=_ink,
     )
+
+
+def _compass(colors: Sequence[str]) -> list[list[tuple[str, str]]]:
+    """Directions as rows of table cells with a color and letters, north up. Blended ones make a wheel of small cells.
+
+    Every globe draws colored table cells. Few of them draw a picture that comes inside the text.
+    """
+    if len(colors) == len(COMPASS_LETTERS):
+        named = dict(zip(COMPASS_LETTERS, colors)) | {"level": "#FFFFFF"}
+        rows = ("NW", "N", "NE"), ("W", "level", "E"), ("SW", "S", "SE")
+        return [[(named[letters], letters) for letters in row] for row in rows]
+    if not colors:
+        return []
+    middle, rows = (WHEEL_CELLS - 1) / 2, []
+    for row in range(WHEEL_CELLS):
+        rows.append([])
+        for col in range(WHEEL_CELLS):
+            east, north = col - middle, middle - row
+            share = math.atan2(east, north) / (2 * math.pi)
+            away = math.hypot(east, north) / (WHEEL_CELLS / 2)
+            color = colors[round(share * len(colors)) % len(colors)]
+            rows[-1].append(("" if away > 1 else "#FFFFFF" if away < 0.34 else color, ""))
+    return rows
 
 
 def overlay_kml(layer: Layer, folder: Path) -> str:

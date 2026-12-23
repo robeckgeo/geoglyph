@@ -1,5 +1,5 @@
 # compass
-# Closes in a circle, for directions and phases. The colors of the aspect style, blended.
+# Closes in a circle, for directions and phases. The default for aspect.
 # COLOR_MODEL = RGB
 0	132/214/0	0.125	0/171/68
 0.125	0/171/68	0.25	0/104/192

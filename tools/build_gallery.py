@@ -7,8 +7,8 @@ Usage:
 """
 
 import argparse
-import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +19,7 @@ import geoglyph
 
 USGS = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1/TIFF/current/{0}/USGS_1_{0}.tif"
 COAST = USGS.format("n49w123")  # Puget Sound and the North Cascades
+HILLS = [-122.57, 48.87, -122.12, 48.50]  # the part of it around Bellingham: west, north, east, south
 VALLEY = USGS.format("n37w117")  # Death Valley, 86 m below sea level
 LAKE = USGS.format("n34w116")  # the Salton Sea, whose surface is level at 72.47 m below sea level
 # Hawaii in the ETOPO 2022 model, and San Francisco Bay in the Continuously Updated DEM, both by NOAA
@@ -27,10 +28,13 @@ BAY = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NCEI_ninth_Topoba
 MOST_POSTS = 3612  # along an edge. A finer tile is thinned to that.
 IMAGES = Path(__file__).parents[1] / "docs" / "images"
 STYLES = [
-    "shaded-relief", "shaded-relief-fixed", "shaded-relief-prism", "hillshade", "hillshade-igor", "slope",
-    "shaded-slope", "aspect",
+    "shaded-relief", "shaded-relief-fixed", "shaded-relief-prism", "aspect", "hillshade", "hillshade-igor",
+    "slope", "shaded-slope",
 ]  # fmt: skip
+DISCRETE = ["shaded-relief", "slope", "aspect"]
 RAMPS = ["atlas", "alpenglow", "steppe", "elevation", "turbo", "tol-rainbow", "viridis", "magma"]
+DRY_RAMPS = ["atlas-dry", "alpenglow-dry", "steppe-dry"]
+SEA_RAMPS = ["timberline-sea", "timberline-ocean"]
 
 
 def tile(url: str, folder: Path) -> Path:
@@ -60,35 +64,56 @@ def draw_ramps() -> list[Path]:
 
 def draw(folder: Path) -> list[Path]:
     """The examples, from tiles in a folder or downloaded into it."""
-    options = {"image_format": "webp", "sidecar": "none"}
     with tempfile.TemporaryDirectory() as scratch:
-        # Without the northernmost rows, where the tile runs into Canadian data that stands 2 m higher.
-        coast = f"{scratch}/coast.tif"
-        gdal.Translate(coast, str(tile(COAST, folder)), projWin=[-123, 48.98, -122, 48])
-        coasts = {"out_dir": scratch, "size": 480, "sea_level": 2, **options}  # the bays stand up to 1.9 m above zero
-        done = geoglyph.render_all(coast, STYLES, legend_image=True, **coasts)
-        done += geoglyph.render_all(coast, ["shaded-relief"], ramps=RAMPS, **coasts)
-        small = {"out_dir": scratch, "size": 360, **options}
-        valley, lake = tile(VALLEY, folder), tile(LAKE, folder)
-        done += geoglyph.render_all(valley, ["shaded-relief-fixed", "shaded-relief-bathy"], name="valley", **small)
-        done.append(geoglyph.render(lake, "shaded-relief-fixed", name="lake", **small))
-        own = {"water_mask": lake, "water_range": (-72.5, -72.4)}
-        done.append(geoglyph.render(lake, "shaded-relief-fixed", name="lake_own-water", **own, **small))
+        options = {"out_dir": scratch, "sidecar": "none"}
+        hills = f"{scratch}/hills.tif"
+        gdal.Translate(hills, str(tile(COAST, folder)), projWin=HILLS)
+        coast = {"name": "coast", "sea_level": 2, **options}  # the bays stand up to 1.9 m above zero
+        done = geoglyph.render_all(hills, STYLES, size=900, **coast)
+        geoglyph.render_all(hills, DISCRETE, size=100, legend_image=True, **coast | {"name": "legend"})
+        done += geoglyph.render_all(hills, ["shaded-relief"], size=520, ramps=RAMPS, **coast)
+        done += geoglyph.render_all(hills, DISCRETE, size=520, discrete=True, **coast | {"name": "discrete"})
+        geoglyph.render_all(
+            hills, DISCRETE, size=100, discrete=True, legend_image=True, **coast | {"name": "legend_discrete"}
+        )
+
+        valley = {"name": "valley", "size": 420, **options}
+        path = tile(VALLEY, folder)
+        done += geoglyph.render_all(path, ["shaded-relief", "shaded-relief-fixed", "shaded-relief-bathy"], **valley)
+        done += geoglyph.render_all(path, ["shaded-relief-fixed"], ramps=DRY_RAMPS, **valley)
+        lake, path = {"size": 420, **options}, tile(LAKE, folder)
+        done.append(geoglyph.render(path, "shaded-relief-fixed", name="lake", **lake))
+        own = {"water_mask": path, "water_range": (-72.5, -72.4)}
+        done.append(geoglyph.render(path, "shaded-relief-fixed", name="lake_own-water", **own, **lake))
+
         islands = f"{scratch}/islands.tif"
         gdal.Translate(islands, str(tile(ISLANDS, folder)), projWin=[-161.5, 23.5, -153.5, 17.5])
-        done.append(geoglyph.render(islands, "shaded-relief", name="deep", **small))
-        done.append(geoglyph.render(tile(BAY, folder), "shaded-relief", name="bay", **small))
-        pictures = {IMAGES / drawn.image.name: drawn.image for drawn in done}
-        for style in ("shaded-relief", "slope", "aspect"):
-            pictures[IMAGES / f"legend_{style}.png"] = Path(scratch) / f"coast_{style}_legend.png"
-        for target, picture in pictures.items():
-            shutil.copy(picture, target)
-    return list(pictures)
+        for name, path in {"deep": islands, "bay": tile(BAY, folder)}.items():
+            done += geoglyph.render_all(path, ["shaded-relief"], name=name, size=520, **options)
+            done += geoglyph.render_all(path, ["shaded-relief"], ramps=SEA_RAMPS, name=name, size=520, **options)
+        with ThreadPoolExecutor() as pool:
+            return list(pool.map(save, done)) + [save_legend(file) for file in Path(scratch).glob("*_legend.png")]
+
+
+def save(drawn: geoglyph.Rendering) -> Path:
+    """Puts a picture into the folder of the README, as small as it can be without looking worse there."""
+    image, target = Image.open(drawn.image).convert("RGB"), IMAGES / f"{drawn.image.stem}.webp"
+    if drawn.style.shade:
+        image.save(target, quality=82, method=6)
+    else:  # the colors of one ramp: 64 of them are enough, and take less space than colors that are a little off
+        image.quantize(64, dither=0).convert("RGB").save(target, lossless=True, quality=100, method=6)
+    return target
+
+
+def save_legend(file: Path) -> Path:
+    target = IMAGES / f"{file.stem.removesuffix('_legend')}.png"
+    Image.open(file).save(target, optimize=True)
+    return target
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--tiles", type=Path, help="folder with the USGS tiles, or for them")
+    parser.add_argument("--tiles", type=Path, help="folder with the tiles, or for them")
     args = parser.parse_args()
     gdal.UseExceptions()
     done = draw_ramps()

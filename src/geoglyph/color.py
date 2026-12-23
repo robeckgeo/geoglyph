@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import xml.etree.ElementTree as ElementTree
@@ -69,7 +70,9 @@ class Ramp:
         colors: One color for each value.
         relative: The values are shares (0 to 1) of whatever range is drawn.
         steps: Do not blend. Each color holds from its value up to the next.
-        center: The value that gets the middle color, for a ramp with two sides. None for all others.
+        center: The value that gets the middle color of a diverging ramp. None for all others.
+        sea: The height up to which its colors are those of the sea. None for a ramp without any.
+        below: Colors for dry land below sea level, by height in meters. A relative ramp of land colors can bring them.
         description: What it looks like and who made it.
     """
 
@@ -78,6 +81,8 @@ class Ramp:
     relative: bool = False
     steps: bool = False
     center: float | None = None
+    sea: float | None = None
+    below: Ramp | None = None
     description: str = ""
 
     def __post_init__(self):
@@ -87,6 +92,8 @@ class Ramp:
             raise GeoglyphError("The values of a color ramp must rise.")
         if self.center is not None and not self.relative and not self.values[0] <= self.center <= self.values[-1]:
             raise GeoglyphError("The center of a color ramp must lie between its ends.")
+        if self.sea is not None and self.relative:
+            raise GeoglyphError("A color ramp with a sea needs heights in meters, not percent.")
 
     @classmethod
     def of(cls, stops: Iterable[tuple[float | str, str | Sequence[int]]], *, steps: bool = False) -> Ramp:
@@ -103,8 +110,8 @@ class Ramp:
     def between(self, low: float, high: float) -> Ramp:
         """The ramp laid over a range of values.
 
-        A ramp with two sides keeps its middle color at its center, and gives a range on one side of that only the
-        colors of that side.
+        A diverging ramp keeps its middle color at its center, and gives a range on one side of that only the colors
+        of that side.
         """
         ends = [0.0, 1.0] if self.relative else [self.values[0], self.values[-1]]
         places = [low, high]
@@ -114,11 +121,11 @@ class Ramp:
             ends.insert(1, self._middle)
             places.insert(1, self.center)
         values = tuple(float(np.interp(v, ends, places)) for v in self.values)
-        return replace(self, values=values, relative=False)
+        return replace(self, values=values, relative=False, sea=None, below=None)
 
     @property
     def _middle(self) -> float:
-        """Where the center of a ramp with two sides stands among its values."""
+        """Where the center of a diverging ramp stands among its values."""
         return 0.5 if self.relative else self.center
 
     def part(self, at: float, above: bool) -> Ramp:
@@ -130,7 +137,13 @@ class Ramp:
         else:
             stops = [*(stop for stop in stops if stop[0] < at), (at, here[0])]
         values, colors = zip(*stops)
-        return replace(self, values=values, colors=colors, relative=False, center=None)
+        return replace(self, values=values, colors=colors, relative=False, center=None, sea=None, below=None)
+
+    def discrete(self, at: Sequence[float] | None = None) -> Ramp:
+        """The ramp without blending. Every value takes the color of the nearest stop, or of the nearest in `at`."""
+        values, colors = (self.values, self.colors) if at is None else (tuple(at), tuple(map(self.color, at)))
+        limits = ((a + b) / 2 for a, b in zip(values, values[1:]))
+        return replace(self, values=(-math.inf, *limits), colors=colors, steps=True, center=None)
 
     def around_center(self, low: float, high: float) -> tuple[float, float]:
         """A range of values, widened so that it reaches equally far to both sides of the center."""
@@ -148,8 +161,7 @@ class Ramp:
         if self.steps:
             raise GeoglyphError("A color file blends its colors, so it cannot hold a ramp made of steps.")
         lines = [f"# {self.description}"] if self.description else []
-        if self.center is not None:
-            lines.append(f"# center: {self.center:.10g}")
+        lines += [f"# {key}: {at:.10g}" for key, at in (("center", self.center), ("sea", self.sea)) if at is not None]
         for value, color in zip(self.values, self.colors):
             place = f"{100 * value:.6g}%" if self.relative else f"{value:.10g}"
             lines.append(" ".join((place, *map(str, color if self.has_alpha else color[:3]))))
@@ -263,8 +275,9 @@ def read_colors(path: str | os.PathLike, *, classes: bool = False, steps: bool =
 
     Args:
         path: A QGIS style (.qml), a GMT palette (.cpt), a Geosoft color table (.tbl), or text with a value and
-            a color on each line: a gdaldem color file, an ArcGIS .clr file, or `code,name,#RRGGBB`. A comment
-            such as `# center: 0` names the value that gets the middle color of a ramp with two sides.
+            a color on each line: a gdaldem color file, an ArcGIS .clr file, or `code,name,#RRGGBB`. The comment
+            `# center: 0` names the value that gets the middle color of a diverging ramp, and `# sea: 0` the height
+            up to which the colors are those of the sea.
         classes: Read a text file as classes and not as a ramp.
         steps: Read a text file as a ramp whose colors do not blend.
     """
@@ -285,8 +298,8 @@ def read_colors(path: str | os.PathLike, *, classes: bool = False, steps: bool =
     if classes:
         return Palette.of([(value, name, color) for value, name, color in rows])
     ramp = Ramp.of([(value, color) for value, _, color in rows], steps=steps)
-    center = re.search(rf"^#\s*center:\s*({_NUMBER})\s*$", text, re.MULTILINE)
-    return replace(ramp, center=float(center[1])) if center else ramp
+    named = re.findall(rf"^#\s*(center|sea):\s*({_NUMBER})\s*$", text, re.MULTILINE)
+    return replace(ramp, **{key: float(value) for key, value in named})
 
 
 def _parse_line(line: str) -> tuple[str, str, RGBA] | None:

@@ -1,12 +1,12 @@
 # Timberline at fixed heights, from 430 m below to 2,800 m above sea level, in meters.
-# Low ground gets more of the colors: half of them lie below 1,100 m. Dry land below sea level is desert sand, which
-# darkens to clay toward the shore of the Dead Sea, the lowest land on Earth. It starts below -1 m, so noise and tidal
-# flats stay green.
--430 207 164 132
--100 229 196 158
--10 236 220 189
--2 237 226 198
--1 150 187 149
+# Low ground gets more of the colors: half of them lie below 1,100 m. Below sea level the green fades into the reddish
+# clay of a playa, the bed of a dry lake. It is darkest at the shore of the Dead Sea, the lowest land on Earth.
+-430 151 122 127
+-200 163 133 138
+-100 170 144 147
+-50 169 157 150
+-20 161 173 150
+0 150 187 149
 100 172 205 167
 200 188 216 177
 300 207 226 182

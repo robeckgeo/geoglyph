@@ -31,6 +31,15 @@ def test_ramp_blends_and_steps():
     assert [steps.color(v)[:2] for v in (-5, 9.9, 10, 25)] == [(0, 0), (0, 0), (200, 0), (200, 200)]
 
 
+def test_a_ramp_without_blending_has_the_color_of_the_nearest_stop():
+    ramp = Ramp.of([(0, "#000000"), (10, "#C80000"), (40, "#C8C800")])
+    own = ramp.discrete()
+    assert [own.color(v) for v in (-99, 4.9, 5, 24.9, 25, 99)] == [ramp.color(v) for v in (0, 0, 10, 10, 40, 40)]
+    other = ramp.discrete([0, 20])  # the colors at these values, wherever the stops are
+    assert [other.color(v) for v in (9.9, 10, 99)] == [ramp.color(v) for v in (0, 20, 20)]
+    assert ramp.discrete([5]).color(1e9) == ramp.color(5)
+
+
 def test_relative_ramp_lies_over_a_range():
     ramp = Ramp.of([("0%", "#000000"), ("50%", "#808080"), ("100%", "#FFFFFF")])
     assert ramp.relative
@@ -39,7 +48,7 @@ def test_relative_ramp_lies_over_a_range():
     assert Ramp.of([(5, "red"), (10, "blue")]).between(0, 1).values == (0, 1)
 
 
-def test_a_ramp_with_two_sides_keeps_its_middle_at_the_center(tmp_path):
+def test_a_diverging_ramp_keeps_its_middle_at_the_center(tmp_path):
     file = tmp_path / "change.txt"
     file.write_text("# Loss and gain.\n# center: 0\n0% 200 0 0\n50% 250 250 250\n100% 0 0 100\n")
     ramp = read_colors(file)
@@ -167,8 +176,13 @@ def test_geosoft_tables(tmp_path):
     "stops", [[("0%", "#0A141E"), ("33.333%", "10,20,30"), ("100%", "white")], [(-5.25, "#0A141E80"), (1200, "red")]]
 )
 @pytest.mark.parametrize("center", [None, 0, -1.5])
-def test_a_ramp_survives_as_a_color_table(tmp_path, stops, center):
-    ramp = replace(Ramp.of(stops), center=center)
+@pytest.mark.parametrize("sea", [None, 0, 2.5])
+def test_a_ramp_survives_as_a_color_table(tmp_path, stops, center, sea):
+    if sea is not None and stops[0][0] == "0%":
+        with pytest.raises(GeoglyphError, match="heights in meters"):
+            replace(Ramp.of(stops), sea=sea)
+        return
+    ramp = replace(Ramp.of(stops), center=center, sea=sea)
     (tmp_path / "ramp.txt").write_text(ramp.table() + "\n")
     assert read_colors(tmp_path / "ramp.txt") == ramp
     with pytest.raises(GeoglyphError, match="made of steps"):

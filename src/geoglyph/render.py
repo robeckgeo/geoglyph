@@ -17,7 +17,8 @@ from .color import Ramp, parse_color
 from .env import gdal_env
 from .errors import GeoglyphError
 from .grid import Grid, KmlBox
-from .legend import Legend, legend_for, span
+from .labels import span
+from .legend import Legend, legend_for
 from .paint import WATER_COLOR, Painter, Parts, painter_for
 from .pipeline import Light, Strip, Survey, Waters, look_over, over_strips
 from .shrink import Shrinker
@@ -79,6 +80,7 @@ def render_all(
     name: str | None = None,
     size: int = 800,
     basemap: bool = False,
+    resampling: str = "bilinear",
     image_format: str | None = None,
     sidecar: str | None = None,
     legend_image: bool = False,
@@ -86,6 +88,7 @@ def render_all(
     packs: Iterable = (),
     terrain: Iterable[str | Style] = ("shaded-relief",),
     ramps: Iterable[str | os.PathLike] | Mapping[str, object] = (),
+    discrete: bool = False,
     style_changes: Mapping[str, object] | None = None,
     band: int | None = None,
     nodata: float | None = None,
@@ -112,6 +115,10 @@ def render_all(
         name: File name to use in place of the raster's own.
         size: Pixels on the long edge of a preview. A preview is never finer than its source.
         basemap: Draw at full resolution on the source's own grid.
+        resampling: How posts become the pixels of a preview, and pixels the overviews of a "cog": "bilinear",
+            "nearest", "cubic", "lanczos" or "average". It goes for whatever can be averaged. Classes and masks
+            always show the post at the center of the pixel. Aspect is worked out from heights that are shrunk
+            this way, because directions cannot be averaged.
         image_format: "png" (default), "jpg", "webp", "tif" or "cog" (default for a basemap).
         sidecar: "kml" (default for png, jpg and webp), "kmz", "aux" (.aux.xml), "world" or "none". Where no
             KML can hold the picture, around a pole for example, the default is "aux".
@@ -122,7 +129,10 @@ def render_all(
         terrain: The styles for a raster that turns out to hold heights, when `styles` is None.
         ramps: Colors in place of the styles' own: names of built-in ramps, color files, or `{name: ramp}`.
             Every style is drawn once in each, and the ramp goes into the file name. A ramp that names no
-            values takes over the range of the colors it replaces. Without `styles`, classes keep their colors.
+            values takes over the range of the colors it replaces. Without `styles`, classes and directions keep
+            their colors.
+        discrete: Do not blend the colors of the ramps. Every value takes the color of the nearest number in the
+            legend, and every slope that of the nearest of the eight directions.
         style_changes: Attributes to change in whatever style is used, such as `{"transparent": (0,)}`.
         band: Band to draw, if there is more than one.
         nodata: Replaces the raster's nodata value.
@@ -141,7 +151,9 @@ def render_all(
         water_color: Color of the water, the sea included. None keeps the light blue of the styles.
         azimuth: Where the light comes from, in degrees clockwise from the top of the picture.
         altitude: How high the light stands, in degrees.
-        z_factor: Exaggeration of heights in the shading. None suits it to the resolution.
+        z_factor: Exaggeration of heights in the shading. None takes Esri's adjustment for the size of the picture's
+            pixels, so that a small picture of a large area does not look flat. Above 2, a preview is shaded from
+            heights that are shrunk first.
 
     Returns:
         One result for each style, in order.
@@ -183,6 +195,8 @@ def render_all(
             chosen = [replace(style, **style_changes) for style in chosen]
         if ramps:
             chosen = in_ramps(chosen, load_ramps(ramps), only_measures=styles is None)
+        if discrete:
+            chosen = [replace(style, discrete=True) for style in chosen]
         if surface is not None:
             chosen = [_with_water(style, surface) for style in chosen]
         if any(style.is_terrain for style in chosen) and survey.low * source.meters < EARTH[0]:
@@ -194,6 +208,7 @@ def render_all(
 
         targets = _names(source, chosen, name, folder, fmt)
         grid = source.grid if basemap else source.grid.fitted(size)
+        shrinker = Shrinker((source.grid.height, source.grid.width), (grid.height, grid.width), resampling)
         box = None
         if sidecar in ("kml", "kmz"):
             try:
@@ -203,7 +218,7 @@ def render_all(
                     raise
                 log.warning("%s: %s An .aux.xml takes its place.", source.name, error)
                 sidecar = "aux"
-        dx, dy = source.grid.spacing
+        dx, dy = grid.spacing
         light = Light(
             # The light comes from the top left of the picture, which a KML turns to true north.
             azimuth + (source.grid.frame.up if box is None else 0.0),
@@ -212,9 +227,17 @@ def render_all(
         )
         painters = [painter_for(style, source, survey, light, value_range, sea_level) for style in chosen]
         folder.mkdir(parents=True, exist_ok=True)
-        canvases = [Canvas(grid, fmt, p.table, p.clear, p.may_be_clear, folder if basemap else None) for p in painters]
+        canvases = []
+        for painter in painters:
+            canvas = Canvas(
+                grid, fmt, painter.table, painter.clear, painter.may_be_clear,
+                folder=folder if basemap else None,
+                overviews="nearest" if painter.colors_apart else resampling,
+                lossless=painter.lossless,
+            )  # fmt: skip
+            canvases.append(canvas)
         try:
-            _draw(source, grid, light, waters, painters, canvases)
+            _draw(source, grid, shrinker, light, waters, painters, canvases)
             return [
                 _finish(source, survey, painter, canvas, target, sidecar, box, info, legend_image)
                 for painter, canvas, target in zip(painters, canvases, targets)
@@ -247,10 +270,15 @@ def choose(source: Source, survey: Survey, known: Mapping[str, Style]) -> tuple[
 
 
 def _draw(
-    source: Source, grid: Grid, light: Light, waters: Waters, painters: list[Painter], canvases: list[Canvas]
+    source: Source,
+    grid: Grid,
+    shrinker: Shrinker,
+    light: Light,
+    waters: Waters,
+    painters: list[Painter],
+    canvases: list[Canvas],
 ) -> None:
     """Measures and paints. At full resolution strip by strip, a preview in one piece at the end."""
-    shrinker = Shrinker((source.grid.height, source.grid.width), (grid.height, grid.width))
 
     def paint(painter: Painter, canvas: Canvas, parts: Parts, start: int, stop: int) -> np.ndarray:
         return canvas.fit(painter.paint(parts, grid.rows(start, stop)))
@@ -402,10 +430,16 @@ def _with_water(style: Style, color: tuple) -> Style:
     """The style with another color for its water. A sea that is drawn by depth darkens from there as before."""
     if style.water == "none":
         return style
-    sea = style.sea or Ramp((0.0,), (WATER_COLOR,))
+    sea = style.sea_colors or Ramp((0.0,), (WATER_COLOR,))
     tint = [new / max(old, 1) for new, old in zip(color, sea.colors[-1])]
     deep = [tuple(min(255, round(part * change)) for part, change in zip(stop, tint)) for stop in sea.colors[:-1]]
-    return replace(style, sea=replace(sea, colors=(*deep, color)))
+    sea = replace(sea, colors=(*deep, color))
+    if not style.holds_sea:
+        return replace(style, sea=sea)
+    ramp = style.colors
+    land = [(value, stop) for value, stop in zip(ramp.values, ramp.colors) if value > ramp.sea]
+    values, colors = zip(*zip(sea.values, sea.colors), *land)
+    return replace(style, colors=replace(ramp, values=values, colors=colors))
 
 
 def _style(style: str | Style, known: Mapping[str, Style]) -> Style:

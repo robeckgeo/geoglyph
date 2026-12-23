@@ -93,5 +93,8 @@ def igor_shade(east, north, azimuth: float = 315.0, z_factor: float = 1.0) -> np
 
 
 def esri_z_factor(pixel: float) -> float:
-    """Vertical exaggeration that keeps coarse grids from looking flat (Esri's adjustment for scale)."""
+    """Vertical exaggeration that keeps small scales from looking flat, from the size of the picture's pixels in meters.
+
+    Esri's adjusted z-factor, with the power and the factor that ArcGIS Pro suggests.
+    """
     return 1 + pixel**0.664 * 0.024

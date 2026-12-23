@@ -62,14 +62,25 @@ class Canvas:
         clear: The number that is transparent in such a picture.
         alpha: Whether parts of the picture can be transparent.
         folder: Where to keep a temporary file. None keeps the picture in memory.
+        overviews: How those of a cloud-optimized GeoTIFF are made. Has to be "nearest" for numbers of a table.
+        lossless: Keep every color as it is where the format can. Otherwise files are smaller and change it a little.
     """
 
     def __init__(
-        self, grid: Grid, fmt: Format, table: list[RGBA] | None, clear: int, alpha: bool, folder: Path | None = None
+        self,
+        grid: Grid,
+        fmt: Format,
+        table: list[RGBA] | None,
+        clear: int,
+        alpha: bool,
+        folder: Path | None = None,
+        overviews: str = "nearest",
+        lossless: bool = True,
     ):
         if fmt.limit and max(grid.width, grid.height) > fmt.limit:
             raise GeoglyphError(f"{fmt.driver} files end at {fmt.limit} pixels. Use png, tif or cog.")
         self.grid, self.fmt, self.alpha = grid, fmt, alpha
+        self.overviews, self.lossless = overviews, lossless
         self.colors = None if table is None else np.array(table, np.uint8)
         self.numbered = table is not None and fmt.table
         bands = 1 if self.numbered else 4 if alpha and fmt.alpha else 3
@@ -135,16 +146,16 @@ class Canvas:
         driver = gdal.GetDriverByName(fmt.driver)
         if driver is None:
             raise GeoglyphError(f"This GDAL cannot write {fmt.driver} files.")
-        if fmt.placed or place:
-            self.dataset.SetSpatialRef(self.grid.srs)
-            self.dataset.SetGeoTransform(self.grid.transform)
-        if fmt.placed:
-            names = {"title": "TIFFTAG_DOCUMENTNAME", "description": "TIFFTAG_IMAGEDESCRIPTION",
-                     "software": "TIFFTAG_SOFTWARE"}  # fmt: skip
-            self.dataset.SetMetadata({names.get(key, key): value for key, value in texts.items()})
-        self.dataset.FlushCache()
         part = path.with_name(f".{path.stem}.part{path.suffix}")
         try:
+            if fmt.placed or place:
+                self.dataset.SetSpatialRef(self.grid.srs)
+                self.dataset.SetGeoTransform(self.grid.transform)
+            if fmt.placed:
+                names = {"title": "TIFFTAG_DOCUMENTNAME", "description": "TIFFTAG_IMAGEDESCRIPTION",
+                         "software": "TIFFTAG_SOFTWARE"}  # fmt: skip
+                self.dataset.SetMetadata({names.get(key, key): value for key, value in texts.items()})
+            self.dataset.FlushCache()
             with gdal.config_options({"GDAL_PAM_ENABLED": "YES" if place else "NO"}, thread_local=True):
                 copy = driver.CreateCopy(str(part), self.dataset, strict=0, options=self._options(texts))
                 copy = None  # noqa: F841 - closes the file
@@ -169,12 +180,12 @@ class Canvas:
         if name == "JPEG":
             return ["QUALITY=90"] + ([f"COMMENT={comment}"] if comment else [])
         if name == "WEBP":
-            return ["LOSSLESS=YES"] if self.colors is not None else ["QUALITY=90"]
+            return ["LOSSLESS=YES"] if self.lossless else ["QUALITY=90"]
         options = ["BIGTIFF=IF_SAFER", "NUM_THREADS=ALL_CPUS"]
-        # JPEG keeps a yes-or-no mask. That is all a full-resolution picture has: a post shows or it does not.
-        lossy = name == "COG" and not self.numbered and (self._path is not None or not self.alpha)
         if name == "COG":
-            options += ["OVERVIEW_RESAMPLING=" + ("NEAREST" if self.colors is not None else "AVERAGE")]
+            # JPEG keeps a yes-or-no mask. That is all a full-resolution picture has: a post shows or it does not.
+            lossy = not self.lossless and (self._path is not None or not self.alpha)
+            options += [f"OVERVIEW_RESAMPLING={self.overviews.upper()}"]
             return options + (["COMPRESS=JPEG", "QUALITY=90"] if lossy else ["COMPRESS=DEFLATE"])
         options += ["TILED=YES", "COMPRESS=DEFLATE"]
         return options + ([] if self.numbered else ["PREDICTOR=2"])

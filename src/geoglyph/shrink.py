@@ -3,9 +3,42 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+
+from .errors import GeoglyphError
+
+
+def _bilinear(away: np.ndarray, ratio: float) -> np.ndarray:
+    return np.clip(1 - away / ratio, 0, None)
+
+
+def _cubic(away: np.ndarray, ratio: float) -> np.ndarray:
+    x = away / ratio
+    return np.where(x < 1, (1.5 * x - 2.5) * x**2 + 1, np.where(x < 2, ((2.5 - 0.5 * x) * x - 4) * x + 2, 0))
+
+
+def _lanczos(away: np.ndarray, ratio: float) -> np.ndarray:
+    x = away / ratio
+    return np.where(x < 3, np.sinc(x) * np.sinc(x / 3), 0)
+
+
+def _average(away: np.ndarray, ratio: float) -> np.ndarray:
+    return np.clip((ratio + 1) / 2 - away, 0, 1)
+
+
+#: Filters by name: how many pixels each reaches to both sides, and the weight of a post at a distance from the
+#: center of the pixel. Distances are in posts, `ratio` is the size of a pixel in posts. They are GDAL's filters.
+FILTERS: dict[str, tuple[int, Callable[[np.ndarray, float], np.ndarray]]] = {
+    "bilinear": (1, _bilinear),
+    "cubic": (2, _cubic),
+    "lanczos": (3, _lanczos),
+    "average": (1, _average),
+}
+#: Ways to turn many posts into one pixel. "nearest" takes the one post at its center.
+RESAMPLING = ("bilinear", "nearest", "cubic", "lanczos", "average")
 
 
 @dataclass(frozen=True)
@@ -21,19 +54,22 @@ class Block:
 class Shrinker:
     """Maps strips of source posts onto an output grid of the same extent.
 
-    With equal sizes nothing is resampled. Otherwise :meth:`mean` weights the posts around each pixel with
-    a triangle that reaches to the neighboring pixels, so every post counts, and :meth:`nearest` picks the
-    post at each pixel's center. The triangle is GDAL's bilinear filter. GDAL itself is not used, because it
-    copies rows instead of filtering them wherever a strip rounds to the size of its output.
+    With equal sizes nothing is resampled. Otherwise :meth:`mean` weights the posts around each pixel with one of
+    the filters, and :meth:`nearest` picks the post at each pixel's center. The default filter is a triangle that
+    reaches to the neighboring pixels, so every post counts. GDAL itself is not used, because it copies rows
+    instead of filtering them wherever a strip rounds to the size of its output.
     """
 
-    def __init__(self, shape: tuple[int, int], out_shape: tuple[int, int]):
+    def __init__(self, shape: tuple[int, int], out_shape: tuple[int, int], resampling: str = "bilinear"):
+        if resampling not in RESAMPLING:
+            raise GeoglyphError(f'There is no resampling "{resampling}". There are: {", ".join(RESAMPLING)}.')
         self.height, self.width = shape
         self.out_height, self.out_width = out_shape
         self.identity = tuple(shape) == tuple(out_shape)
         self.per_row = self.height / self.out_height
-        self._row_filter = _triangle(self.height, self.out_height)
-        self._col_filter = _triangle(self.width, self.out_width)
+        self.reach, _ = FILTERS.get(resampling, (0, None))
+        self._row_filter = _weights(self.height, self.out_height, resampling) if self.reach else None
+        self._col_filter = _weights(self.width, self.out_width, resampling) if self.reach else None
         self._rows = ((np.arange(self.out_height) + 0.5) * self.per_row).astype(np.intp)
         self._cols = ((np.arange(self.out_width) + 0.5) * self.width / self.out_width).astype(np.intp)
 
@@ -42,7 +78,7 @@ class Shrinker:
 
         Strips overlap by the reach of the filter. They grow with it, so that most rows are read only once.
         """
-        margin = 2 if self.identity else math.ceil(self.per_row) + 2
+        margin = 2 if self.identity else math.ceil(self.reach * self.per_row) + 2
         step = max(1, int(max(16, min(1024, posts // self.width), 4 * margin) / self.per_row))
         out = []
         for first in range(0, self.out_height, step):
@@ -58,9 +94,12 @@ class Shrinker:
         return out
 
     def mean(self, strip: np.ndarray, block: Block) -> np.ndarray:
-        """The weighted mean around each output pixel, as float32."""
-        if self.identity:
-            return np.asarray(strip[block.out_start - block.start : block.out_stop - block.start], dtype=np.float32)
+        """The weighted mean around each output pixel, as float32.
+
+        "cubic" and "lanczos" also have weights below 0, so a share can come out a little below 0 or above 1.
+        """
+        if self.identity or not self.reach:
+            return np.asarray(self.nearest(strip, block), dtype=np.float32)
         at, weights = (part[block.out_start : block.out_stop] for part in self._row_filter)
         strip = np.asarray(strip, dtype=np.float32)
         rows = np.matmul(weights[:, None, :], strip[np.clip(at - block.start, 0, len(strip) - 1)])[:, 0]
@@ -74,12 +113,13 @@ class Shrinker:
         return strip[self._rows[block.out_start : block.out_stop] - block.start][:, self._cols]
 
 
-def _triangle(count: int, out_count: int) -> tuple[np.ndarray, np.ndarray]:
-    """For each output position, the source positions under its triangle and their weights."""
+def _weights(count: int, out_count: int, resampling: str) -> tuple[np.ndarray, np.ndarray]:
+    """For each output position, the source positions under its filter and their weights."""
+    reach, weigh = FILTERS[resampling]
     ratio = count / out_count
     center = (np.arange(out_count) + 0.5) * ratio
-    at = np.ceil(center - ratio - 0.5).astype(np.intp)[:, None] + np.arange(math.ceil(2 * ratio) + 1)
-    weights = np.clip(1 - np.abs(at + 0.5 - center[:, None]) / ratio, 0, None)
+    at = np.ceil(center - reach * ratio - 0.5).astype(np.intp)[:, None] + np.arange(math.ceil(2 * reach * ratio) + 1)
+    weights = weigh(np.abs(at + 0.5 - center[:, None]), ratio)
     weights[(at < 0) | (at >= count)] = 0
     weights /= weights.sum(axis=1, keepdims=True)
     return np.clip(at, 0, count - 1), weights.astype(np.float32)

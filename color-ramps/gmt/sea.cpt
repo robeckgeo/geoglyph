@@ -1,7 +1,11 @@
 # sea
-# Depth of shallow water, 50 m to the surface, in meters. The bottom is dark.
+# Depth of coastal water, from light blue at the shore to violet at 125 m. In meters.
 # COLOR_MODEL = RGB
--50	0/38/115	-25	0/94/217
--25	0/94/217	0	170/218/255
-B	0/38/115
+-125	89/80/143	-70	97/114/184
+-70	97/114/184	-45	100/140/207
+-45	100/140/207	-30	107/163/222
+-30	107/163/222	-12	125/186/235
+-12	125/186/235	-2	147/204/242
+-2	147/204/242	0	170/218/255
+B	89/80/143
 F	170/218/255

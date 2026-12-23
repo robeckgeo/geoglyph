@@ -1,5 +1,6 @@
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +32,23 @@ def test_a_file_in_place_of_the_folder_is_an_error_not_a_crash(make_raster, hill
     assert main(["collection", str(tmp_path), "--rule", "*=slope", "-o", str(tmp_path / "taken")]) == 1
 
 
+@pytest.mark.parametrize("options", [["-s", "hillshade"], ["-s", "aspect", "--basemap"]])
+def test_the_projection_database_of_another_program_is_an_error_not_a_crash(make_raster, hills, tmp_path, options):
+    """As in a conda environment that is not activated."""
+    with sqlite3.connect(tmp_path / "proj.db") as database:
+        database.execute("CREATE TABLE metadata(key TEXT, value TEXT)")
+        layout = [("DATABASE.LAYOUT.VERSION.MAJOR", "1"), ("DATABASE.LAYOUT.VERSION.MINOR", "0")]
+        database.executemany("INSERT INTO metadata VALUES (?, ?)", layout)
+    database.close()
+    run = [sys.executable, "-m", "geoglyph", "render", str(make_raster(hills())), *options, "-o", str(tmp_path / "out")]
+    env = os.environ | {"PROJ_DATA": str(tmp_path), "PROJ_LIB": str(tmp_path)}
+    env["PYTHONPATH"] = str(Path(geoglyph.__file__).parents[1])
+    done = subprocess.run(run, env=env, capture_output=True, text=True)
+    assert done.returncode == 1 and "Traceback" not in done.stderr
+    assert re.search(r"^geoglyph: .*PROJ", done.stderr, re.MULTILINE)
+    assert not any(file.is_file() for file in tmp_path.glob("out/*"))
+
+
 def test_options_reach_the_picture(make_raster, tmp_path):
     codes = np.array([[1, 2], [3, 1]], np.uint8).repeat(20, axis=0).repeat(20, axis=1)
     path = str(make_raster(codes, srs="EPSG:32610", transform=(500000, 10, 0, 5000000, 0, -10)))
@@ -52,6 +70,25 @@ def test_options_reach_the_picture(make_raster, tmp_path):
     call = ["render", path, "--style", "hillshade", "--basemap", "--name", "map", "--ocean-mask", "none", *out]
     assert main(call) == 0
     assert gdal.Open(str(tmp_path / "out" / "map.tif")).RasterXSize == 40
+
+
+def test_blending_and_resampling_can_be_chosen(make_raster, hills, tmp_path, capsys):
+    path = str(make_raster(hills(200, 200)))
+    call = ["render", path, "-q", "--style", "aspect,slope", "--size", "50", "-o", str(tmp_path)]
+    pictures = {}
+    for options in ([], ["--discrete"], ["--resampling", "nearest"], ["--resampling", "cubic", "--discrete"]):
+        assert main([*call, *options]) == 0
+        pictures[" ".join(options)] = [read(tmp_path / f"raster_{style}.png") for style in ("aspect", "slope")]
+        slope, aspect = ((tmp_path / f"raster_{style}.kml").read_text() for style in ("slope", "aspect"))
+        discrete = "--discrete" in options
+        assert ("nearest number" in slope) == discrete and ("Level ground is white" in aspect) != discrete
+        assert (len(colors_in(tmp_path / "raster_aspect.png")) <= 9) == discrete
+    first, *others = pictures.values()
+    assert all(not np.array_equal(a, b) for other in others for a, b in zip(first, other))
+    with pytest.raises(SystemExit):
+        main([*call, "--resampling", "nice"])
+    said = capsys.readouterr().err
+    assert all(name in said for name in ("bilinear", "nearest", "cubic", "lanczos", "average"))
 
 
 def test_one_picture_for_each_ramp(make_raster, hills, tmp_path, capsys):

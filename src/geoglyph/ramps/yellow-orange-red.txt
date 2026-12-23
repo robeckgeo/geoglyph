@@ -1,0 +1,10 @@
+# Light yellow over orange to dark red. YlOrRd from ColorBrewer 2.0 by Cynthia Brewer (Apache License 2.0).
+0% 255 255 204
+12.5% 255 237 160
+25% 254 217 118
+37.5% 254 178 76
+50% 253 141 60
+62.5% 252 78 42
+75% 227 26 28
+87.5% 189 0 38
+100% 128 0 38

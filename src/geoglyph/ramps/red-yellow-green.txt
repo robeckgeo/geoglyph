@@ -1,0 +1,12 @@
+# Red over yellow to green, for poor to good or sparse to dense. RdYlGn from ColorBrewer 2.0 by Cynthia Brewer (Apache License 2.0).
+0% 165 0 38
+10% 215 48 39
+20% 244 109 67
+30% 253 174 97
+40% 254 224 139
+50% 255 255 191
+60% 217 239 139
+70% 166 217 106
+80% 102 189 99
+90% 26 152 80
+100% 0 104 55

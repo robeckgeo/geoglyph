@@ -15,6 +15,7 @@ from .color import read_colors
 from .errors import GeoglyphError
 from .ramp_files import write_ramps
 from .render import SIDECARS, render_all
+from .shrink import RESAMPLING
 from .styles import Style, built_in_ramps, catalog, load_ramps
 from .version import __version__
 from .writers import FORMATS
@@ -148,13 +149,15 @@ def _options(args: argparse.Namespace) -> dict:
     return {
         "size": args.size,
         "basemap": args.basemap,
+        "resampling": args.resampling,
         "image_format": args.format,
         "sidecar": args.sidecar,
         "legend_image": args.legend,
         "info": info,
         "packs": args.pack or [],
         "terrain": _listed(args.terrain),
-        "ramps": load_ramps(_listed(args.ramp) or [], steps=args.steps),
+        "ramps": load_ramps(_listed(args.ramp) or []),
+        "discrete": args.discrete,
         "style_changes": changes,
         "band": args.band,
         "nodata": args.nodata,
@@ -189,6 +192,9 @@ def _parser() -> argparse.ArgumentParser:
     out.add_argument("--name", help="file name to use in place of the raster's (a collection: of the folder's)")
     out.add_argument("--size", type=int, default=800, help="pixels on the long edge of a preview (default: 800)")
     out.add_argument("--basemap", action="store_true", help="draw at full resolution, as a cloud-optimized GeoTIFF")
+    out.add_argument("--resampling", choices=RESAMPLING, default="bilinear",
+                     help="how posts become the pixels of a preview (default: bilinear). Classes always take "
+                     "the nearest post")  # fmt: skip
     out.add_argument("--format", choices=FORMATS, help="picture format (default: png, for a basemap cog)")
     out.add_argument("--sidecar", choices=SIDECARS, help="what tells a program where the picture lies (default: kml)")
     out.add_argument("--legend", action="store_true", help="also write the legend as a PNG")
@@ -203,13 +209,17 @@ def _parser() -> argparse.ArgumentParser:
     look.add_argument("--ramp", metavar="NAME|FILE", nargs="+",
                       help="colors in place of the style's, a picture for each: built-in ramps or files. "
                       "One that names no values takes over the range of the style")  # fmt: skip
-    look.add_argument("--steps", action="store_true", help="do not blend the colors of --ramp")
+    look.add_argument("--discrete", action="store_true",
+                      help="do not blend the colors of a ramp: every value takes the color of the nearest number in "
+                      "the legend, and every slope that of the nearest of eight directions")  # fmt: skip
     look.add_argument("--range", type=float, nargs=2, metavar=("LOW", "HIGH"), help="values at the ends of the ramp")
     look.add_argument("--transparent", type=float, nargs="+", metavar="VALUE", help="values to leave clear")
     look.add_argument("--transparent-up-to", type=float, metavar="VALUE", help="leave this and everything below clear")
     look.add_argument("--azimuth", type=float, default=315, help="where the light comes from (default: 315)")
     look.add_argument("--altitude", type=float, default=45, help="height of the light in degrees (default: 45)")
-    look.add_argument("--z-factor", type=float, help="exaggeration of heights in the shading (default: by resolution)")
+    look.add_argument("--z-factor", type=float,
+                      help="exaggeration of heights in the shading (default: Esri's adjustment for the size of "
+                      "the pixels)")  # fmt: skip
 
     water = shared.add_argument_group("water")
     water.add_argument("--sea-level", type=float, default=0, metavar="METERS",

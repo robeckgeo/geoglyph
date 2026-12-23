@@ -10,8 +10,8 @@ The built-in color ramps of Geoglyph in the formats of other programs. The origi
 | GMT | [`gmt/*.cpt`](gmt) | `gmt makecpt -Cprism.cpt -T0/1500 > heights.cpt` |
 | GDAL | [the originals](../src/geoglyph/ramps) | `gdaldem color-relief dem.tif prism.txt colored.tif` |
 
-- **Fixed values:** `timberline-2800`, `canopy`, `slope`, `ocean` and `sea` belong to certain values. In the libraries for QGIS and ArcGIS Pro these are part of the name, as in `timberline-2800 (-430 to 2800)`. Enter them as the minimum and the maximum of the layer.
-- **Two sides:** `red-white-blue` and `purple-white-green` have white in the middle. For white at 0, set a minimum and a maximum that are equally far from 0. In GMT, add `+h`: `gmt makecpt -Cred-white-blue.cpt+h -T-5/10 > change.cpt`.
+- **Fixed values:** the ramps that end in `-dry`, `-sea` and `-ocean`, and `sea`, `ocean`, `canopy`, `ndvi` and `slope` belong to certain values. In the libraries for QGIS and ArcGIS Pro these are part of the name, as in `timberline-dry (-430 to 2800)`. Enter them as the minimum and the maximum of the layer.
+- **Diverging:** `red-white-blue` and `purple-white-green` have white in the middle, and `red-yellow-green` has yellow. To put it at 0, set a minimum and a maximum that are equally far from 0. In GMT, the two with white also take `+h`: `gmt makecpt -Cred-white-blue.cpt+h -T-5/10 > change.cpt`.
 - **Your own ramps:** `geoglyph ramps my_colors.txt -o my_colors.stylx` writes them in the same formats. The ending of the file name decides which.
 
 Some of the colors come from others. [NOTICE](../NOTICE) lists them with their licenses.

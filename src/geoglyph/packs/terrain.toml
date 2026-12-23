@@ -12,9 +12,9 @@ sea = "ocean"
 
 [shaded-relief-fixed]
 title = "Shaded relief, fixed colors"
-description = "The same color for the same height in every raster, up to 2,800 m. The sea is blue where there is one, and dry land below sea level has the colors of a desert."
+description = "The same color for the same height in every raster, up to 2,800 m. The sea is blue where there is one, and dry land below sea level fades from green to the reddish clay of a playa."
 field = "elevation"
-ramp = "timberline-2800"
+ramp = "timberline-dry"
 shade = "igor-squared"
 water = "auto"
 sea = "ocean"
@@ -23,14 +23,14 @@ sea = "ocean"
 title = "Shaded relief, dry"
 description = "Fixed colors, with everything below sea level drawn as land."
 field = "elevation"
-ramp = "timberline-2800"
+ramp = "timberline-dry"
 shade = "igor-squared"
 
 [shaded-relief-bathy]
 title = "Shaded relief, wet"
 description = "Fixed colors, with everything at or below sea level drawn as sea."
 field = "elevation"
-ramp = "timberline-2800"
+ramp = "timberline-dry"
 shade = "igor-squared"
 water = "all"
 sea = "ocean"
@@ -76,20 +76,9 @@ shade = "igor-squared"
 water = "auto"
 sea = [[0, "#AADAFF"]]
 
-# Colors: Brewer and Marlow, Color representation of aspect and slope simultaneously, 1993.
 [aspect]
 title = "Aspect"
 description = "The direction each slope faces."
 field = "aspect"
+ramp = "compass"
 derive_at = "preview"
-classes = [
-  [0, "North", "#84D600"],
-  [45, "Northeast", "#00AB44"],
-  [90, "East", "#0068C0"],
-  [135, "Southeast", "#6C00A3"],
-  [180, "South", "#CA009C"],
-  [225, "Southwest", "#FF5568"],
-  [270, "West", "#FFAB47"],
-  [315, "Northwest", "#F4FA00"],
-  [-1, "Level", "#FFFFFF"],
-]

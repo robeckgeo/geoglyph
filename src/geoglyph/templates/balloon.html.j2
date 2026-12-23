@@ -20,25 +20,36 @@
 {% if legend.bar %}
 <table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px">
 {% for cell in legend.bar %}
-<tr><td bgcolor="{{ cell.color }}" style="width:28px;height:{{ cell_height }}px;line-height:{{ cell_height }}px;font-size:1px;border-left:1px solid #999999;border-right:1px solid #999999{% if loop.first %};border-top:1px solid #999999{% endif %}{% if loop.last %};border-bottom:1px solid #999999{% endif %}">&nbsp;</td>
+<tr><td bgcolor="{{ cell.color }}" style="width:28px;height:{{ legend.cell_height }}px;line-height:{{ legend.cell_height }}px;font-size:1px;border-left:1px solid #999999;border-right:1px solid #999999{% if loop.first %};border-top:1px solid #999999{% elif legend.step == 1 %};border-top:1px solid #FFFFFF{% endif %}{% if loop.last %};border-bottom:1px solid #999999{% endif %}">&nbsp;</td>
 {%- if loop.index0 % legend.step == 0 %}
-<td rowspan="{{ legend.step if not loop.last else 1 }}" valign="top" style="padding-left:6px;line-height:11px">{{ cell.label }}</td>
+<td rowspan="{{ legend.step if not loop.last else 1 }}" valign="{{ 'middle' if legend.step == 1 else 'top' }}" style="padding-left:6px;line-height:11px">{{ cell.label }}</td>
 {%- endif %}
 </tr>
 {% endfor %}
 </table>
 {% endif %}
-{% if legend.compass %}
+{% if compass | length == 3 %}
 <table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px;text-align:center">
-{% for row in legend.compass | batch(3) %}
-{% set outer = loop.index0 %}
+{% for row in compass %}
 <tr>
-{%- for color in row %}
-<td{% if color %} bgcolor="{{ color }}"{% endif %} style="width:44px;height:26px;border:1px solid #FFFFFF;font-weight:bold;color:{{ ink(color) }}">{{ letters[3 * outer + loop.index0] or "level" }}</td>
+{%- for color, letters in row %}
+<td bgcolor="{{ color }}" style="width:44px;height:26px;border:1px solid #FFFFFF;font-weight:bold;color:{{ ink(color) }}">{{ letters }}</td>
 {%- endfor %}
 </tr>
 {% endfor %}
 </table>
+{% elif compass %}
+<table cellspacing="0" cellpadding="2" border="0" style="border-collapse:collapse;font-size:11px;font-weight:bold;text-align:center">
+<tr><td></td><td>N</td><td></td></tr>
+<tr><td>W</td><td><table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:1px;line-height:1px">
+{% for row in compass %}
+{% set top = loop.first %}
+<tr>{% for color, _ in row %}<td{% if top %} width="6"{% endif %}{% if loop.first %} height="6"{% endif %}{% if color %} bgcolor="{{ color }}"{% endif %}></td>{% endfor %}</tr>
+{% endfor %}
+</table></td><td>E</td></tr>
+<tr><td></td><td>S</td><td></td></tr>
+</table>
+<div>{{ level_is_white }}</div>
 {% endif %}
 {% if legend.entries %}
 <table cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate;border-spacing:0 3px;font-size:11px;margin-top:4px">

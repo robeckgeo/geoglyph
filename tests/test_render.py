@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import math
 
 import numpy as np
 import pytest
@@ -9,7 +10,7 @@ import geoglyph
 from conftest import colors_in, read
 from geoglyph import GeoglyphError, Style, built_in_styles, load_ramp, render, render_all
 from geoglyph.color import parse_color
-from geoglyph.shrink import Shrinker
+from geoglyph.shrink import RESAMPLING, Shrinker
 
 TERRAIN = [name for name, style in built_in_styles().items() if style.is_terrain]
 
@@ -37,12 +38,12 @@ def test_every_terrain_style_draws(make_raster, hills, tmp_path, style):
     assert pixels.std() > 5  # something is there to see
 
 
-@pytest.mark.parametrize("size", [17, 40, 64, 1000])
-def test_classes_keep_their_exact_colors_at_any_size(make_raster, tmp_path, size):
+@pytest.mark.parametrize("size, resampling", [(17, "lanczos"), (40, "bilinear"), (64, "cubic"), (1000, "average")])
+def test_classes_keep_their_exact_colors_at_any_size(make_raster, tmp_path, size, resampling):
     codes = np.random.default_rng(4).choice([0, 1, 7, 200], (90, 90)).astype(np.uint8)
     style = Style.categorical("land", {1: ("Water", "#0000D2"), 7: ("Rock", "#8C4614")}, transparent=[0])
     path = make_raster(codes, srs="EPSG:32610", transform=(500000, 10, 0, 5000000, 0, -10))
-    drawn = render(path, style, out_dir=tmp_path / "out", size=size)
+    drawn = render(path, style, out_dir=tmp_path / "out", size=size, resampling=resampling, discrete=size == 40)
     other = drawn.legend.entries[-1]
     assert (other.name, drawn.legend.entries[0].name) == ("Value 200", "Water")
     allowed = {parse_color(c)[:3] for c in ("#0000D2", "#8C4614", other.color)}
@@ -55,24 +56,43 @@ def test_classes_keep_their_exact_colors_at_any_size(make_raster, tmp_path, size
 
 @pytest.mark.parametrize("derive_at", ["preview", "source"])
 @pytest.mark.parametrize("size", [23, 90, 1000])
-def test_aspect_uses_only_the_colors_of_its_wheel(make_raster, hills, tmp_path, size, derive_at):
-    style = built_in_styles()["aspect"]
-    changes = {"derive_at": derive_at}
+def test_aspect_has_the_colors_of_its_wheel(make_raster, hills, tmp_path, size, derive_at):
+    options = {"size": size, "style_changes": {"derive_at": derive_at}}
     path = make_raster(hills(200, 200))
-    drawn = render(path, "aspect", out_dir=tmp_path / "out", size=size, style_changes=changes)
-    assert colors_in(drawn.image) <= {c.color[:3] for c in style.colors.classes}
-    assert len(drawn.legend.compass) == 9
+    blended = render(path, "aspect", out_dir=tmp_path / "blended", **options)
+    eight = render(path, "aspect", out_dir=tmp_path / "eight", discrete=True, **options)
+    assert len(colors_in(blended.image)) > 4 * size**0.5
+    wheel = eight.legend.compass
+    assert colors_in(eight.image) <= {parse_color(color)[:3] for color in (*wheel, "white")}
+    assert [parse_color(color) for color in wheel] == [load_ramp("compass").color(i / 8) for i in range(8)]
+    assert len(blended.legend.compass) == 120 and blended.legend.compass[::15] == wheel
 
 
-def test_aspect_points_down_the_slope(make_raster, tmp_path):
-    """A pyramid: each side has the color of the way it faces, also after shrinking."""
-    y, x = np.mgrid[-100:101, -100:101] + 0.0
-    z = (500 - np.maximum(np.abs(x), np.abs(y))).astype(np.float32)
+@pytest.mark.parametrize("discrete", [False, True])
+def test_directions_are_never_averaged(make_raster, tmp_path, discrete):
+    """Ground that faces by turns 11 degrees west and east of north faces north. The mean of 349 and 11 is south."""
+    rows, cols = np.mgrid[:240, :240]
+    z = (50 * rows + 10 * np.abs(cols % 8 - 4)).astype(np.float32)
     path = make_raster(z, srs="EPSG:32610", transform=(500000, 10, 0, 5000000, 0, -10))
-    pixels = read(render(path, "aspect", out_dir=tmp_path / "out", size=51).image)[:3]
-    colors = {c.name: c.color[:3] for c in built_in_styles()["aspect"].colors.classes}
-    for name, (row, col) in {"North": (8, 25), "South": (42, 25), "West": (25, 8), "East": (25, 42)}.items():
-        assert tuple(pixels[:, row, col]) == colors[name], name
+    options = {"size": 60, "discrete": discrete, "style_changes": {"derive_at": "source"}}
+    pixels = read(render(path, "aspect", out_dir=tmp_path, **options).image)[:3].reshape(3, -1).T.astype(int)
+    faces = [0] if discrete else np.arange(-12, 13) % 360
+    wheel = np.array([load_ramp("compass").between(0, 360).color(face)[:3] for face in faces])
+    assert np.abs(pixels[:, None] - wheel).max(axis=2).min(axis=1).max() <= 4
+
+
+@pytest.mark.parametrize("discrete", [False, True])
+def test_aspect_points_down_the_slope(make_raster, tmp_path, discrete):
+    """A pyramid: each side has the color of the way it faces, also after shrinking. Its top is level, so white."""
+    y, x = np.mgrid[-100:101, -100:101] + 0.0
+    z = (500 - np.maximum(np.maximum(np.abs(x), np.abs(y)), 20)).astype(np.float32)
+    path = make_raster(z, srs="EPSG:32610", transform=(500000, 10, 0, 5000000, 0, -10))
+    drawn = render(path, "aspect", out_dir=tmp_path / "out", size=51, discrete=discrete)
+    pixels, wheel = read(drawn.image)[:3].astype(int), drawn.legend.compass
+    for quarter, (row, col) in enumerate([(8, 25), (25, 42), (42, 25), (25, 8)]):  # north, east, south, west
+        color = parse_color(wheel[quarter * len(wheel) // 4])[:3]
+        assert np.abs(pixels[:, row, col] - color).max() <= 1, quarter
+    assert (pixels[:, 24:27, 24:27] == 255).all()
 
 
 def test_the_side_toward_the_light_is_bright(make_raster, tmp_path):
@@ -85,18 +105,175 @@ def test_the_side_toward_the_light_is_bright(make_raster, tmp_path):
     assert read(turned.image)[0].astype(int)[37, 37] > read(turned.image)[0].astype(int)[12, 12] + 100
 
 
+@pytest.mark.parametrize("size, pixel", [(400, 30), (100, 120), (40, 300)])
+@pytest.mark.parametrize("z_factor", [None, 1, 5])
+def test_shading_is_exaggerated_by_the_size_of_the_pixels_in_the_picture(make_raster, tmp_path, size, pixel, z_factor):
+    """Esri's adjusted z-factor, with its pixel size power of 0.664 and its pixel size factor of 0.024."""
+    rise = 0.2  # toward the east, away from the light
+    z = np.tile(np.arange(400) * 30 * rise, (400, 1)).astype(np.float32)
+    path = make_raster(z, srs="EPSG:32610", transform=(500000, 30, 0, 5000000, 0, -30))
+    options = {"out_dir": tmp_path, "z_factor": z_factor}
+    for basemap in (False, True):
+        steep = rise * (z_factor or 1 + (30 if basemap else pixel) ** 0.664 * 0.024)
+        gray = read(render(path, "hillshade", size=size, basemap=basemap, **options).image)[0].astype(float)
+        lit = math.sqrt(0.5) * (1 + steep * math.sqrt(0.5)) / math.sqrt(1 + steep**2)
+        off = np.abs(gray - (1 + 254 * lit))
+        assert off[:, 2:-2].max() <= 1 and off.max() <= 3  # beside the edge, shrunk heights lean on one side
+
+
+@pytest.mark.parametrize("z_factor", [1.9, 2.1])
+def test_strong_shading_is_worked_out_from_shrunk_heights(make_raster, tmp_path, z_factor):
+    """Exaggerated more than twice, the slopes between single posts would turn rough ground dark gray."""
+    z = np.random.default_rng(7).normal(500, 12, (480, 480)).astype(np.float32)
+    path = make_raster(z, srs="EPSG:32610", transform=(500000, 30, 0, 5000000, 0, -30))
+    options = {"out_dir": tmp_path, "size": 60, "z_factor": z_factor}
+    gray, level = read(render(path, "hillshade", **options).image)[0].mean(), 1 + 254 * math.sin(math.radians(45))
+    assert abs(gray - level) < 2 if z_factor > 2 else gray < level - 8
+    # The colors of the slope keep to the slopes between single posts.
+    slope, shaded = (read(render(path, style, **options).image)[:3].astype(int) for style in ("slope", "shaded-slope"))
+    assert slope.min(axis=0).mean() < 160  # far from the white of level ground
+    assert (np.abs(slope - shaded).mean() < 4) == (z_factor > 2)
+
+
+# --- Shrinking ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("resampling", RESAMPLING)
+def test_a_preview_is_shrunk_as_asked(make_raster, hills, tmp_path, resampling):
+    z = hills(200, 200) + np.random.default_rng(6).normal(0, 20, (200, 200)).astype(np.float32)
+    path = make_raster(z, srs="EPSG:32610", transform=(500000, 10, 0, 5000000, 0, -10))
+    gray = Style.continuous("gray", [(0, "#000000"), (600, "#FFFFFF")])
+    drawn = render(path, gray, out_dir=tmp_path / "out", size=50, resampling=resampling)
+    method = getattr(gdal, "GRIORA_" + {"nearest": "NearestNeighbour"}.get(resampling, resampling.title()))
+    expected = gdal.Open(str(path)).ReadAsArray(buf_xsize=50, buf_ysize=50, resample_alg=method)
+    assert np.abs(read(drawn.image)[0] - np.clip(expected / 600 * 255, 0, 255)).max() <= 1
+
+
+@pytest.mark.parametrize("resampling", RESAMPLING)
+def test_the_overviews_of_a_basemap_are_made_as_asked(make_raster, hills, tmp_path, resampling):
+    """But colors that each mean something are never mixed, be they classes or a ramp without blending."""
+    place = {"srs": "EPSG:32610", "transform": (500000, 10, 0, 5000000, 0, -10)}
+    heights = make_raster(hills(700, 700), "dem.tif", **place)
+    codes = make_raster((hills(700, 700) // 50).astype(np.uint8), "codes.tif", **place)
+    options = {"out_dir": tmp_path / "out", "basemap": True, "resampling": resampling}
+    for path, style, discrete, how in (
+        (heights, "aspect", False, resampling), (heights, "aspect", True, "nearest"), (codes, None, False, "nearest")
+    ):  # fmt: skip
+        picture = gdal.Open(str(render(path, style, discrete=discrete, name="map", **options).image))
+        copy = gdal.GetDriverByName("GTiff").CreateCopy(str(tmp_path / "copy.tif"), picture)
+        copy.BuildOverviews(how.upper(), [2])
+        made, expected = (d.GetRasterBand(1).GetOverview(0).ReadAsArray().astype(int) for d in (picture, copy))
+        assert made.shape == expected.shape == (350, 350) and np.abs(made - expected).max() <= 1
+
+
+@pytest.mark.parametrize("image_format", ["png", "webp", "tif", "cog"])
+@pytest.mark.parametrize("basemap", [False, True])
+def test_directions_and_colors_apart_are_kept_as_they_are(make_raster, hills, tmp_path, image_format, basemap):
+    """JPEG inside a GeoTIFF and WEBP blur hues. That shows where colors change from post to post."""
+    path = make_raster(hills(300, 300))
+    options = {"size": 150, "basemap": basemap}
+    for style, discrete in ("aspect", False), ("aspect", True), ("slope", True):
+        images = [
+            read(render(path, style, out_dir=tmp_path / kind, image_format=kind, discrete=discrete, **options).image)
+            for kind in ("png", image_format)
+        ]
+        assert np.array_equal(*images)
+
+
+# --- Colors apart ---------------------------------------------------------------------------------------
+
+
+def named(legend):
+    """The numbers in a legend with the colors beside them, for the land and for the sea. Depths lie below zero."""
+    land, sea = {}, {}
+    for cell in legend.bar:
+        if cell.label:
+            land[float(cell.label.removesuffix(" and up").removesuffix(" and below").replace(",", ""))] = cell.color
+    for entry in legend.entries:
+        depth = entry.name.removeprefix("Sea").strip(", ").removesuffix(" m deep").replace(",", "")
+        sea[-float(depth or 0)] = entry.color
+    return [(np.array(list(part)), np.array([parse_color(c)[:3] for c in part.values()])) for part in (land, sea)]
+
+
+@pytest.mark.parametrize("discrete", [True, False])
+@pytest.mark.parametrize(
+    "style, low, high, more",
+    [
+        ("shaded-relief", 37, 1215, {}), ("shaded-relief", 0.3, 0.9, {}), ("shaded-relief-fixed", -80, 3000, {}),
+        ("shaded-relief", -80, 1500, {}), ("shaded-relief", -400, 900, {"ramps": ["steppe"]}),  # with a basin
+        ("shaded-relief", -60, 900, {"spot": "ocean"}), ("shaded-relief-fixed", -9000, 900, {"spot": "ocean"}),
+        ("shaded-relief-bathy", -2000, 900, {}), ("shaded-relief", 0, 900, {"value_range": (100, 517)}),
+        ("continuous", 0.02, 0.07, {}), ("continuous", -3.3, 8, {"ramps": ["red-white-blue"]}),
+        ("continuous", -1, 1, {"ramps": ["ndvi"]}), ("continuous", -5, 50, {"ramps": ["slope"]}),
+    ],
+)  # fmt: skip
+def test_the_legend_shows_the_colors_that_values_have_in_the_picture(
+    make_raster, tmp_path, style, low, high, more, discrete
+):
+    """With blended colors at the numbers it names, and without blending for each value at the nearest number."""
+    more = dict(more)
+    spot = OCEAN if more.pop("spot", None) else DESERT
+    z = np.linspace(low, high, 40_000, dtype=np.float32).reshape(200, 200)
+    options = {"out_dir": tmp_path / "out", "discrete": discrete, "style_changes": {"shade": ""}} | LOSSLESS | more
+    drawn = render(make_raster(z, **spot), style, **options)
+    pixels = read(drawn.image)[:3].astype(int)
+    land, sea = named(drawn.legend)
+    wet = z <= 0 if len(sea[0]) else z < -math.inf
+    assert len(land[0]) >= (5 if discrete else 3)
+    for (numbers, colors), posts in (land, ~wet), (sea, wet):
+        if not posts.any():
+            continue
+        away = np.abs(z[posts][:, None] - numbers)
+        first, second = np.sort(away, axis=1)[:, :2].T
+        # A blended color is right at its number, one that is not blended up to halfway to the next.
+        sure = second - first > 1e-3 * (high - low) if discrete else first <= 0.51 * (high - low) / 40_000
+        assert sure.sum() >= (0.9 * posts.sum() if discrete else 2)
+        gaps = np.abs(pixels[:, posts].T - colors[away.argmin(axis=1)]).max(axis=1)
+        assert gaps[sure].max() <= (0 if discrete else 2)
+    if discrete:
+        assert len(colors_in(drawn.image)) <= len(land[0]) + len(sea[0])
+        assert drawn.legend.note == "Each value takes the color of the nearest number."
+    else:
+        assert len(colors_in(drawn.image)) > 100 and not drawn.legend.note
+
+
+@pytest.mark.parametrize("style", ["slope", "shaded-slope", "aspect", "height-above-ground", "shaded-relief-prism"])
+def test_every_ramp_can_be_drawn_without_blending(make_raster, hills, tmp_path, style):
+    options = {"out_dir": tmp_path, "size": 60, "style_changes": {"shade": ""}, "discrete": True}
+    path = make_raster(hills(200, 200) / (9 if style == "height-above-ground" else 1))
+    drawn = render(path, style, **options)
+    named = *(cell.color for cell in drawn.legend.bar), *drawn.legend.compass, "white"
+    assert 4 <= len(colors_in(drawn.image)) and colors_in(drawn.image) <= {parse_color(c)[:3] for c in named}
+
+
+def test_a_ramp_of_steps_keeps_them(make_raster, tmp_path):
+    """Its numbers are the lower ends, and not the middles. To take its blending away would change nothing."""
+    z = np.linspace(0, 45, 400, dtype=np.float32).reshape(20, 20)
+    style = Style("steps", colors=load_ramp([(0, "white"), (10, "green"), (30, "red")], steps=True))
+    path = make_raster(z, **OCEAN)
+    for discrete in (False, True):
+        drawn = render(path, style, out_dir=tmp_path / "out", discrete=discrete, **LOSSLESS)
+        expected = np.where(z < 10, 255, np.where(z < 30, 0, 255))
+        assert np.array_equal(read(drawn.image)[0], expected)
+        assert [cell.label for cell in drawn.legend.bar] == ["30", "10", "0"]
+        assert drawn.legend.note == "Each color holds from its number up to the next."
+
+
 # --- Voids, clear values and ranges ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("void, nodata", [(-32767, -32767), (np.nan, None), (-9999, None)])
-def test_voids_are_clear_and_leave_no_fringe(make_raster, tmp_path, void, nodata):
+@pytest.mark.parametrize(
+    "void, nodata, resampling",
+    [(-32767, -32767, "bilinear"), (np.nan, None, "cubic"), (-9999, None, "lanczos"), (-9999, None, "nearest")],
+)
+def test_voids_are_clear_and_leave_no_fringe(make_raster, tmp_path, void, nodata, resampling):
     y, x = np.mgrid[0:200, 0:200]
     hole = np.hypot(x - 100, y - 90) < 45
     z = np.where(hole, void, 250).astype(np.float32)
     path = make_raster(z, srs="EPSG:32610", transform=(500000, 10, 0, 5000000, 0, -10), nodata=nodata)
     level = Style.continuous("level", [(0, "#000000"), (500, "#C8C8C8")])
     for style, gray in ((level, 100), ("hillshade", 181), ("hillshade-igor", 255)):
-        drawn = render(path, style, out_dir=tmp_path / "out", size=60)
+        drawn = render(path, style, out_dir=tmp_path / "out", size=60, resampling=resampling)
         assert colors_in(drawn.image) == {(gray,) * 3}  # one color right up to the edge of the void
         alpha = read(drawn.image)[3]
         assert set(np.unique(alpha)) == {0, 255}
@@ -157,15 +334,43 @@ def test_a_ramp_takes_over_the_range_of_the_colors_it_replaces(make_raster, hill
     assert len(colors_in(drawn.image)) > 20  # and not one color for everything
 
 
-def test_directions_in_a_ramp_that_closes_keep_their_wheel(make_raster, hills, tmp_path):
+THIRTY = {"thirty": [(10 * i, (8 * i, 0, 0)) for i in range(30)]}
+
+
+@pytest.mark.parametrize(
+    "ramps, labels, discrete",
+    [
+        (["slope"], "0 10 20 30 40", "0 10 20 30 40"),  # the values where its colors stand
+        (["ndvi"], "-1.0 -0.5 0.0 0.5 1.0", "-1.0 -0.8 -0.6 -0.4 -0.2 0.0 0.2 0.4 0.6 0.8 1.0"),  # at eighths
+        (["timberline-sea"], None, None),  # where its colors stand, and one for the shore
+        (THIRTY, "0 100 200 290", "0 25 50 75 100 125 150 175 200 225 250 275 300"),  # there are too many of them
+    ],
+)
+def test_labels_are_exact_and_not_too_many(make_raster, tmp_path, ramps, labels, discrete):
+    path = make_raster(np.linspace(0, 1, 400).reshape(20, 20).astype(np.float32))
+    options = {"ramps": ramps, "out_dir": tmp_path / "out", "sidecar": "none"}
+    if labels is None:
+        labels = " ".join(f"{height:,g}" for height in load_ramp("timberline-sea").values if height != 0.01)
+        discrete = labels.replace(" 0 ", " 0 | ").replace("|", "above_0")
+    for apart, expected in (False, labels), (True, discrete):
+        bar = render(path, "continuous", discrete=apart, **options).legend.bar
+        assert " ".join(cell.label.replace(" ", "_") for cell in reversed(bar) if cell.label) == expected
+
+
+@pytest.mark.parametrize("discrete, count", [(False, 120), (True, 8)])
+def test_directions_have_a_wheel_only_in_a_ramp_that_goes_around(make_raster, hills, tmp_path, discrete, count):
     path = make_raster(hills(100, 100))
-    options = {"out_dir": tmp_path, "size": 100, "sidecar": "none"}
-    wheel = render(path, "aspect", **options).legend.compass
-    blended = render(path, "aspect", ramps=["compass"], **options)
-    assert blended.legend.compass == wheel and not blended.legend.bar and blended.legend.note
-    assert len(colors_in(blended.image)) > 100
-    part = render(path, "aspect", ramps=["compass"], value_range=(0, 180), **options).legend
-    assert part.bar and not part.compass  # half of it goes nowhere around
+    options = {"out_dir": tmp_path, "size": 100, "sidecar": "none", "discrete": discrete}
+    closed = {"mine": [(0, "white"), (180, "black"), (360, "white")]}
+    legend = render(path, "aspect", ramps=closed, **options).legend
+    assert len(legend.compass) == count and not legend.bar and legend.compass[count // 2] == "#000000"
+    half = render(path, "aspect", value_range=(0, 180), **options).legend
+    assert not half.compass and [cell.label for cell in half.bar if cell.label][::-1] == [
+        "0", "45", "90", "135", "180 and up",
+    ]  # fmt: skip
+    rainbow = render(path, "aspect", ramps=["prism"], **options).legend
+    assert not rainbow.compass and [cell.label for cell in rainbow.bar if cell.label][::-1][:3] == ["0", "45", "90"]
+    assert half.note.endswith("Level ground is white.") and half.note.startswith("Each value takes") == discrete
 
 
 def test_a_ramp_leaves_classes_and_shading_alone_that_nobody_asked_for(make_raster, hills, tmp_path):
@@ -246,6 +451,70 @@ def test_sea_is_blue_and_dry_land_below_zero_is_not(make_raster, slanted, tmp_pa
         assert not blue(desert.image).any()
         assert any(entry.name == "Sea" for entry in coast.legend.entries)
         assert not any(entry.name == "Sea" for entry in desert.legend.entries)
+
+
+@pytest.mark.parametrize("low, high, basin", [(-80, 1500, 1), (-400, 900, 1), (-9, 900, 0), (-400, 300, 0)])
+@pytest.mark.parametrize("ramp", ["timberline", "atlas", "alpenglow", "steppe", "prism"])
+def test_stretched_colors_start_at_sea_level_where_a_basin_lies_below(make_raster, tmp_path, ramp, low, high, basin):
+    """A polder is no basin, and neither is a raster that lies mostly below sea level."""
+    z = np.linspace(low, high, 40_000, dtype=np.float32).reshape(200, 200)
+    options = {"out_dir": tmp_path, "ramps": [ramp], "style_changes": {"shade": ""}} | LOSSLESS
+    pixels = read(render(make_raster(z, **DESERT), "shaded-relief", **options).image)[:3].astype(float)
+    low, high = np.percentile(z, [0.1, 99.9])
+    if basin and ramp != "prism":  # which has no colors for a basin
+        dry, land = load_ramp(f"{ramp}-dry"), load_ramp(ramp).between(0, high)
+        expected = [np.where(z < 0, dry.channel(z, band), land.channel(z, band)) for band in range(3)]
+        expected = np.where(z < low, [[[part]] for part in dry.color(low)[:3]], expected)
+    else:
+        expected = [load_ramp(ramp).between(low, high).channel(z, band) for band in range(3)]
+    assert np.abs(pixels - np.stack(expected)).max() <= 1
+
+
+def test_a_few_low_posts_are_no_basin(make_raster, tmp_path):
+    z = np.linspace(100, 1500, 40_000, dtype=np.float32).reshape(200, 200)
+    bars = []
+    for posts in 300, 500:  # of 40,000
+        z.flat[:posts] = -50
+        drawn = render(make_raster(z, **DESERT), "shaded-relief", out_dir=tmp_path, size=100)
+        bars.append([cell.label for cell in drawn.legend.bar if cell.label][::-1])
+    assert "0" not in bars[0] and bars[1][:4] == ["-50", "-25", "0", "500"]
+
+
+@pytest.mark.parametrize("style", ["shaded-relief", "shaded-relief-fixed", "shaded-relief-bathy"])
+@pytest.mark.parametrize("ramp", ["timberline-sea", "timberline-ocean"])
+def test_a_ramp_can_have_the_colors_of_the_sea_in_it(make_raster, slanted, tmp_path, style, ramp):
+    z = 3 * np.round(slanted)  # with posts at 0 m
+    path = make_raster(z, "coast.tif", **OCEAN)
+    options = {"out_dir": tmp_path, "ramps": [ramp], "style_changes": {"shade": ""}} | LOSSLESS
+    drawn = render(path, style, **options)
+    expected = np.stack([load_ramp(ramp).channel(z, band) for band in range(3)])
+    assert np.abs(read(drawn.image)[:3] - expected).max() <= 1
+    assert [entry.name for entry in drawn.legend.entries] == ["Sea"]  # the numbers beside the ramp name the depths
+    assert parse_color(drawn.legend.bar[-1].color) == load_ramp(ramp).colors[0]
+    # Without blending, low land keeps the color of land. The nearest number to it is the 0 of the sea.
+    drawn = render(path, style, discrete=True, **options)
+    pixels, first = read(drawn.image)[:3], load_ramp(ramp).color(0.01)[:3]
+    assert (pixels[:, (z > 0) & (z < 50)].T == first).all()
+    assert (pixels[:, z == 0].T == load_ramp(ramp).color(0)[:3]).all()
+    # Another color for the water changes the blues of the ramp, and with them those beside its numbers.
+    drawn = render(path, style, water_color="3377BB", **options)
+    assert np.abs(read(drawn.image)[:3, z == 0].T.astype(int) - (0x33, 0x77, 0xBB)).max() <= 3
+    zero = next(cell for cell in drawn.legend.bar if cell.label == "0")
+    assert zero.color == drawn.legend.entries[0].color == "#3377BB"
+
+
+def test_low_land_keeps_its_color_in_any_ramp_with_a_sea(make_raster, slanted, tmp_path):
+    """Also in a ramp whose own numbers are no labels. The round number nearest to low land is the 0 of the sea."""
+    stops = [(-7.3 * i, f"20 40 {250 - 10 * i}") for i in range(12, -1, -1)]
+    stops += [(0.01 + 7.3 * i, f"200 {90 + 4 * i} 40") for i in range(20)]
+    colors = tmp_path / "coast.txt"
+    colors.write_text("# sea: 0\n" + "\n".join(f"{value:.2f} {color}" for value, color in stops), encoding="utf-8")
+    z = 3 * np.round(slanted)  # with posts at 0 m
+    path = make_raster(z, "coast.tif", **OCEAN)
+    options = {"out_dir": tmp_path, "ramps": [colors], "style_changes": {"shade": ""}} | LOSSLESS
+    pixels = read(render(path, "shaded-relief-fixed", discrete=True, **options).image)[:3]
+    assert (pixels[:, z == 3].T == (200, 90, 40)).all()
+    assert (pixels[:, z == 0].T == (20, 40, 250)).all()
 
 
 def test_the_ocean_mask_can_be_turned_off_or_replaced(make_raster, slanted, tmp_path):
@@ -389,7 +658,7 @@ def test_the_land_of_the_wet_style_starts_at_the_sea(make_raster, slanted, tmp_p
         bar = render(path, style, **options).legend.bar
         labels[style] = [cell.label for cell in reversed(bar) if cell.label]
     assert labels["shaded-relief-bathy"][:2] == ["0", "100"]
-    assert labels["shaded-relief-dry"][:2] == ["-430", "-100"]
+    assert labels["shaded-relief-dry"][:7] == ["-430", "-200", "-100", "-50", "-20", "0", "100"]
     higher = render(path, "shaded-relief-bathy", sea_level=50, **options).legend.bar
     assert higher[-1].label == "50"
 
@@ -403,13 +672,17 @@ def test_dry_and_wet_styles_do_not_ask_the_mask(make_raster, slanted, tmp_path):
     assert wet[:, : middle - 2].all() and not wet[:, middle + 2 :].any()
 
 
-@pytest.mark.parametrize("name, spot", [("shaded-relief-bathy", DESERT), ("shaded-relief-fixed", COAST)])
-def test_a_pixel_on_the_shore_mixes_only_the_land_and_the_sea_in_it(make_raster, tmp_path, name, spot):
+@pytest.mark.parametrize(
+    "name, spot, resampling",
+    [("shaded-relief-bathy", DESERT, "bilinear"), ("shaded-relief-fixed", COAST, "average")]
+    + [("shaded-relief-fixed", COAST, "cubic"), ("shaded-relief-fixed", COAST, "lanczos")],
+)
+def test_a_pixel_on_the_shore_mixes_only_the_land_and_the_sea_in_it(make_raster, tmp_path, name, spot, resampling):
     """The mean height of a cliff and the deep sea below it is the height of neither. It must not show."""
     z = np.full((120, 120), 40, np.float32)
     z[:, :50] = -300
     z[40:60, 46:52] = z[80:100, 53:60] = np.nan
-    options = {"out_dir": tmp_path / "out", "size": 40, "style_changes": {"shade": ""}}
+    options = {"out_dir": tmp_path / "out", "size": 40, "style_changes": {"shade": ""}, "resampling": resampling}
     pixels = read(render(make_raster(z, "cliff.tif", **spot), name, **options).image)
     seen = pixels[:3, pixels[3] > 0].T.astype(float)
     sea, land = pixels[:3, 5, 5].astype(float), pixels[:3, 5, -5].astype(float)
@@ -477,13 +750,14 @@ def test_a_raster_with_all_256_colors(make_raster, tmp_path):
 # --- Strips, sizes and formats --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("basemap", [False, True])
-def test_strips_leave_no_trace(make_raster, hills, tmp_path, monkeypatch, basemap):
+@pytest.mark.parametrize("resampling", ["basemap", *RESAMPLING])
+def test_strips_leave_no_trace(make_raster, hills, tmp_path, monkeypatch, resampling):
     z = hills(500, 150)
     z[200:215, 30:60] = -9999
     path = make_raster(z, "a.tif", nodata=-9999)
     styles = ["shaded-relief", "hillshade", "slope", "aspect"]
-    options = {"size": 130, "basemap": basemap, "image_format": "tif"}
+    options = {"size": 130, "image_format": "tif", "discrete": resampling == "average"}
+    options |= {"basemap": True} if resampling == "basemap" else {"resampling": resampling}
     whole = render_all(path, styles, out_dir=tmp_path / "whole", **options)
     blocks = Shrinker.blocks
     monkeypatch.setattr(Shrinker, "blocks", lambda self, posts=0: blocks(self, 150 * 37))
@@ -630,6 +904,7 @@ def test_no_file_is_written_twice_and_the_source_never(make_raster, hills, tmp_p
     [
         ({"style": "nice"}, 'no style "nice"'), ({"image_format": "gif"}, 'no format "gif"'),
         ({"sidecar": "txt"}, 'no sidecar "txt"'), ({"image_format": "tif", "sidecar": "kml"}, "its own position"),
+        ({"resampling": "nice"}, 'no resampling "nice"'),
         ({"size": 0}, "at least 1 pixel"), ({"name": "?"}, "need a name"), ({"water_color": "nice"}, "not a color"),
         ({"water_values": [1]}, "need a water mask"), ({"water_range": (0, 1)}, "need a water mask"),
         ({"water_layer": "lakes"}, "need a water mask"),

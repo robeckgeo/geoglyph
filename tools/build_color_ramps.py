@@ -29,4 +29,8 @@ def build(folder: Path) -> list[Path]:
 
 
 if __name__ == "__main__":
-    print("Wrote", *(file.relative_to(FOLDER) for file in build(FOLDER)))
+    done = build(FOLDER)
+    print("Wrote", *(file.relative_to(FOLDER) for file in done))
+    for file in set(FOLDER.glob("*/*")) - set(done):  # of ramps that are gone
+        print("Removed", file.relative_to(FOLDER))
+        file.unlink()

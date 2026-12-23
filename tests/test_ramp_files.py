@@ -36,7 +36,10 @@ def test_files_with_one_ramp_come_back_as_they_were(tmp_path, name, kind):
     write_ramps({name: ramp}, file)
     copy = read_colors(file)
     assert copy.values == pytest.approx(ramp.values)
-    assert (copy.colors, copy.relative, copy.center) == (ramp.colors, ramp.relative, ramp.center)
+    assert (copy.colors, copy.relative) == (ramp.colors, ramp.relative)
+    # With fixed values, a file for GMT or QGIS has no place for the center.
+    assert copy.center == (ramp.center if ramp.relative or kind == ".txt" else None)
+    assert copy.sea == (ramp.sea if kind == ".txt" else None)
 
 
 def from_qgis(file):
@@ -86,6 +89,9 @@ def test_libraries_hold_every_ramp(tmp_path, read, kind):
     assert list(copies) == list(names.values())
     for name, ramp in (RAMPS | mine).items():
         assert np.abs(along(copies[names[name]]) - along(ramp)).max() < 0.1, name
+    # The shore is a centimeter wide, among 13,800 m.
+    water, land = (copies[names["timberline-ocean"]].color((11000 + height) / 13800) for height in (0, 0.02))
+    assert (water, land) == (RAMPS["ocean"].color(0), RAMPS["timberline-dry"].color(0))
 
 
 def test_large_values_keep_their_digits(tmp_path):

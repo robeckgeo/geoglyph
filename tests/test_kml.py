@@ -49,6 +49,54 @@ def test_a_balloon_says_what_it_is_given():
     assert text.index("10") < text.index("Sea")
 
 
+class Cells(Balanced):
+    """The rows of all tables, inner ones first. A cell is its color (None without one) and its text."""
+
+    def __init__(self, text):
+        self.rows, self._open_rows = [], []
+        super().__init__(text)
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag, attrs)
+        if tag == "tr":
+            self._open_rows.append([])
+        elif tag == "td":
+            self._open_rows[-1].append([dict(attrs).get("bgcolor"), ""])
+
+    def handle_endtag(self, tag):
+        super().handle_endtag(tag)
+        if tag == "tr":
+            self.rows.append(self._open_rows.pop())
+
+    def handle_data(self, data):
+        super().handle_data(data)
+        if self._open_rows and self._open_rows[-1]:
+            self._open_rows[-1][-1][1] += data.strip()
+
+
+def test_a_balloon_has_eight_directions_in_a_table():
+    names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    ring = [f"#{i}{i}{i}{i}{i}{i}" for i in range(8)]
+    rows = Cells(balloon("tile", "Aspect", "", Legend(title="Slope faces", compass=tuple(ring)), [])).rows
+    of = dict(zip(names, ring)) | {"level": "#FFFFFF"}
+    table = ("NW", "N", "NE"), ("W", "level", "E"), ("SW", "S", "SE")
+    assert rows[:3] == [[[of[name], name] for name in row] for row in table]
+
+
+def test_a_balloon_has_blended_directions_in_a_wheel():
+    ring = [f"#{i:02X}8040" for i in range(120)]  # clockwise from north
+    balloons = Cells(balloon("tile", "Aspect", "", Legend(title="Slope faces", compass=tuple(ring)), []))
+    text = [part for part in balloons.text if part]
+    assert [part for part in text if len(part) == 1] == ["N", "W", "E", "S"] and "Level ground is white." in text
+    wheel = [[color for color, _ in row] for row in balloons.rows if len(row) > 3]
+    size = len(wheel)
+    assert size == 21 and {len(row) for row in wheel} == {size}
+    middle, last = size // 2, size - 1
+    assert [wheel[r][c] for r, c in ((0, middle), (middle, last), (last, middle), (middle, 0))] == ring[::30]
+    assert [wheel[r][c] for r, c in ((3, 17), (17, 17), (17, 3), (3, 3))] == ring[15::30]
+    assert wheel[middle][middle] == "#FFFFFF" and wheel[0][0] is wheel[last][last] is None
+
+
 def test_text_with_html_in_it_stays_text():
     html = balloon("<i>x</i> & y", "t", "a < b", LEGEND, [], {"<script>": "alert('1')", "end": "]]>"})
     assert "<script>" not in html and "<i>" not in html

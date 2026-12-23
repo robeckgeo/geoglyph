@@ -1,4 +1,4 @@
-# Closes in a circle, for directions and phases. The colors of the aspect style, blended.
+# Closes in a circle, for directions and phases. The default for aspect.
 # After Brewer and Marlow, Color representation of aspect and slope simultaneously, 1993.
 0% 132 214 0
 12.5% 0 171 68
