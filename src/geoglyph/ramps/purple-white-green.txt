@@ -1,0 +1,13 @@
+# Purple over white to green, for values on both sides of zero. PRGn from ColorBrewer 2.0 by Cynthia Brewer (Apache License 2.0).
+# center: 0
+0% 64 0 75
+10% 118 42 131
+20% 153 112 171
+30% 194 165 207
+40% 231 212 232
+50% 247 247 247
+60% 217 240 211
+70% 166 219 160
+80% 90 174 97
+90% 27 120 55
+100% 0 68 27

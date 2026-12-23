@@ -1,0 +1,10 @@
+# Near white to dark blue. Blues from ColorBrewer 2.0 by Cynthia Brewer (Apache License 2.0).
+0% 247 251 255
+12.5% 222 235 247
+25% 198 219 239
+37.5% 158 202 225
+50% 107 174 214
+62.5% 66 146 198
+75% 33 113 181
+87.5% 8 81 156
+100% 8 48 107

@@ -1,0 +1,52 @@
+# The test suite on Linux and Windows, with the conda environment a developer uses, plus the oldest
+# GDAL the package claims to support.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, gdal: "" }
+          - { os: ubuntu-latest, gdal: "3.10" }
+          - { os: windows-latest, gdal: "" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        # A login shell, so the activation written by setup-miniconda is in effect.
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the conda environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: geoglyph
+          auto-activate: false
+
+      - name: Use the oldest supported GDAL
+        if: matrix.gdal != ''
+        run: conda install -y -c conda-forge "gdal=${{ matrix.gdal }}"
+
+      - name: Install
+        run: pip install --no-deps -e .
+
+      - name: Lint
+        run: ruff check . && ruff format --check .
+
+      - name: Test
+        run: |
+          python -c "from osgeo import gdal; print('GDAL', gdal.__version__)"
+          pytest -n auto --cov=geoglyph --cov-report=term

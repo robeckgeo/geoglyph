@@ -1,0 +1,4 @@
+# Depth of shallow water, 50 m to the surface, in meters. The bottom is dark.
+-50 0 38 115
+-25 0 94 217
+0 170 218 255

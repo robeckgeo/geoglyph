@@ -1,0 +1,3 @@
+# Black to white. For radar, lidar intensity and gray images.
+0% 0 0 0
+100% 255 255 255

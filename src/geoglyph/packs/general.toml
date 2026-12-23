@@ -1,0 +1,19 @@
+# Any raster: heights above ground, measures and classes without colors of their own.
+
+[height-above-ground]
+title = "Height above ground"
+description = "Trees and buildings above the bare ground. Clear where there are none."
+ramp = "canopy"
+unit = "m"
+transparent_up_to = 0
+
+[continuous]
+title = "Values"
+description = "Colors stretched over the values in this raster."
+ramp = "prism"
+stretch = [1, 99]
+
+[categorical]
+title = "Classes"
+description = "One color for each class."
+classes = []

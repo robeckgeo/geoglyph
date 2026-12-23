@@ -1,0 +1,95 @@
+# Elevation models: what is colored, what shades it, and how the sea is found.
+
+[shaded-relief]
+title = "Shaded relief"
+description = "Land colors stretched over the heights in this raster, with soft shading."
+field = "elevation"
+ramp = "timberline"
+stretch = [0.1, 99.9]
+shade = "igor-squared"
+water = "auto"
+sea = "ocean"
+
+[shaded-relief-fixed]
+title = "Shaded relief, fixed colors"
+description = "The same color for the same height in every raster, up to 2,800 m. The sea is blue where there is one, and dry land below sea level has the colors of a desert."
+field = "elevation"
+ramp = "timberline-2800"
+shade = "igor-squared"
+water = "auto"
+sea = "ocean"
+
+[shaded-relief-dry]
+title = "Shaded relief, dry"
+description = "Fixed colors, with everything below sea level drawn as land."
+field = "elevation"
+ramp = "timberline-2800"
+shade = "igor-squared"
+
+[shaded-relief-bathy]
+title = "Shaded relief, wet"
+description = "Fixed colors, with everything at or below sea level drawn as sea."
+field = "elevation"
+ramp = "timberline-2800"
+shade = "igor-squared"
+water = "all"
+sea = "ocean"
+
+[shaded-relief-prism]
+title = "Shaded relief, rainbow"
+description = "Rainbow colors stretched over the heights in this raster, to bring out small differences. They are light enough to show the shading."
+field = "elevation"
+ramp = "prism"
+stretch = [0.1, 99.9]
+shade = "igor-squared"
+water = "auto"
+sea = [[0, "#AADAFF"]]
+
+[hillshade]
+title = "Hillshade"
+description = "Light from the upper left, 45 degrees above the horizon."
+field = "none"
+shade = "hillshade"
+water = "auto"
+sea = [[0, "#AADAFF"]]
+
+[hillshade-igor]
+title = "Hillshade, soft"
+description = "Igor's hillshade: level ground stays white and only slopes turned away from the light darken."
+field = "none"
+shade = "igor"
+water = "auto"
+sea = [[0, "#AADAFF"]]
+
+[slope]
+title = "Slope"
+description = "Steepness of the ground."
+field = "slope"
+ramp = "slope"
+
+[shaded-slope]
+title = "Slope with shading"
+description = "Steepness of the ground, with soft shading."
+field = "slope"
+ramp = "slope"
+shade = "igor-squared"
+water = "auto"
+sea = [[0, "#AADAFF"]]
+
+# Colors: Brewer and Marlow, Color representation of aspect and slope simultaneously, 1993.
+[aspect]
+title = "Aspect"
+description = "The direction each slope faces."
+field = "aspect"
+derive_at = "preview"
+classes = [
+  [0, "North", "#84D600"],
+  [45, "Northeast", "#00AB44"],
+  [90, "East", "#0068C0"],
+  [135, "Southeast", "#6C00A3"],
+  [180, "South", "#CA009C"],
+  [225, "Southwest", "#FF5568"],
+  [270, "West", "#FFAB47"],
+  [315, "Northwest", "#F4FA00"],
+  [-1, "Level", "#FFFFFF"],
+]

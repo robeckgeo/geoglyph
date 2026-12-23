@@ -1,0 +1,30 @@
+Geoglyph
+Copyright (c) 2026, Eric Robeck. MIT License, see LICENSE.
+
+Parts that come from others:
+
+Color ramps "blues", "canopy", "greens", "purple-white-green", "red-white-blue", "reds" and "slope"
+(src/geoglyph/ramps, and in the formats of other programs in color-ramps)
+    This product includes color specifications and designs developed by Cynthia Brewer
+    (https://colorbrewer2.org/). Copyright (c) 2002 Cynthia Brewer, Mark Harrower, and The Pennsylvania
+    State University. Apache License 2.0, see LICENSES/Apache-2.0.txt.
+
+Color ramp "turbo" (the same folders)
+    Copyright 2019 Google LLC, by Anton Mikhailov. Apache License 2.0, see LICENSES/Apache-2.0.txt.
+    Thinned to 52 colors.
+
+Color ramps "magma" and "viridis" (the same folders)
+    By Nathaniel J. Smith and Stefan van der Walt, and in the case of viridis Eric Firing,
+    https://github.com/BIDS/colormap. Public domain (CC0). Thinned to 52 colors.
+
+Color ramp "tol-rainbow" (the same folders)
+    The smooth rainbow from purple to red by Paul Tol, https://sronpersonalpages.nl/~pault/, as in the package
+    tol-colors. BSD 3-Clause License, see LICENSES/BSD-3-Clause.txt.
+
+Color ramp "batlow" (the same folders)
+    Copyright (c) 2020 Fabio Crameri, https://www.fabiocrameri.ch/colourmaps/. MIT License, see
+    LICENSES/MIT-cmcrameri.txt. Thinned from 256 to 52 colors.
+
+Ocean mask (src/geoglyph/data/world_oceans.gpkg)
+    Made with Natural Earth 5.1.1, https://www.naturalearthdata.com. Public domain. Simplified, and without
+    the Caspian Sea, by tools/build_ocean_mask.py.

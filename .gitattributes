@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.gpkg binary
+*.stylx binary
+*.png binary
+*.webp binary
+*.tif binary

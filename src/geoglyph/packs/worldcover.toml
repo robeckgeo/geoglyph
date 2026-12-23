@@ -1,0 +1,21 @@
+# ESA WorldCover land cover. Codes, names and colors as embedded in the 2021 v200 product files.
+
+[worldcover]
+title = "Land cover"
+description = "ESA WorldCover, 10 m."
+match = ["ESA_WorldCover_*_Map*"]
+transparent = [0]
+classes = [
+  [0, "No data", "#FFFFFF"],
+  [10, "Tree cover", "#006400"],
+  [20, "Shrubland", "#FFBB22"],
+  [30, "Grassland", "#FFFF4C"],
+  [40, "Cropland", "#F096FF"],
+  [50, "Built-up", "#FA0000"],
+  [60, "Bare or sparse vegetation", "#B4B4B4"],
+  [70, "Snow and ice", "#F0F0F0"],
+  [80, "Permanent water bodies", "#0064C8"],
+  [90, "Herbaceous wetland", "#0096A0"],
+  [95, "Mangroves", "#00CF75"],
+  [100, "Moss and lichen", "#FAE6A0"],
+]

@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Redraw the pictures in the README from public elevation data of the U.S. Geological Survey and of NOAA.
+
+Usage:
+    python tools/build_gallery.py                  # downloads five tiles, about 200 MB
+    python tools/build_gallery.py --tiles FOLDER   # uses the tiles in a folder, if they are there
+"""
+
+import argparse
+import shutil
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from osgeo import gdal
+from PIL import Image
+
+import geoglyph
+
+USGS = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1/TIFF/current/{0}/USGS_1_{0}.tif"
+COAST = USGS.format("n49w123")  # Puget Sound and the North Cascades
+VALLEY = USGS.format("n37w117")  # Death Valley, 86 m below sea level
+LAKE = USGS.format("n34w116")  # the Salton Sea, whose surface is level at 72.47 m below sea level
+# Hawaii in the ETOPO 2022 model, and San Francisco Bay in the Continuously Updated DEM, both by NOAA
+ISLANDS = "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N30W165_surface.tif"  # noqa: E501
+BAY = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NCEI_ninth_Topobathy_2014_8483/CA/ncei19_n38x00_w122x50_2022v1.tif"  # noqa: E501
+MOST_POSTS = 3612  # along an edge. A finer tile is thinned to that.
+IMAGES = Path(__file__).parents[1] / "docs" / "images"
+STYLES = [
+    "shaded-relief", "shaded-relief-fixed", "shaded-relief-prism", "hillshade", "hillshade-igor", "slope",
+    "shaded-slope", "aspect",
+]  # fmt: skip
+RAMPS = ["atlas", "alpenglow", "steppe", "elevation", "turbo", "tol-rainbow", "viridis", "magma"]
+
+
+def tile(url: str, folder: Path) -> Path:
+    """The path of a tile, copied from the web if it is not in the folder yet."""
+    path = folder / url.rpartition("/")[2]
+    if not path.is_file():
+        print("Downloading", url)
+        source, part = gdal.Open(f"/vsicurl/{url}"), path.with_suffix(".part")
+        size = min(source.RasterXSize, MOST_POSTS)
+        gdal.Translate(str(part), source, format="GTiff", width=size, height=size, resampleAlg="average")
+        part.rename(path)
+    return path
+
+
+def draw_ramps() -> list[Path]:
+    """A framed strip of color for every built-in ramp, from its lowest value on the left to its highest."""
+    folder, drawn = IMAGES / "ramps", []
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, ramp in geoglyph.built_in_ramps().items():
+        at = np.linspace(ramp.values[0], ramp.values[-1], 320)
+        strip = np.stack([ramp.channel(at, band) for band in range(3)], axis=1).round().astype(np.uint8)
+        framed = np.pad(np.tile(strip, (18, 1, 1)), ((1, 1), (1, 1), (0, 0)), constant_values=190)
+        drawn.append(folder / f"{name}.png")
+        Image.fromarray(framed).save(drawn[-1], optimize=True)
+    return drawn
+
+
+def draw(folder: Path) -> list[Path]:
+    """The examples, from tiles in a folder or downloaded into it."""
+    options = {"image_format": "webp", "sidecar": "none"}
+    with tempfile.TemporaryDirectory() as scratch:
+        # Without the northernmost rows, where the tile runs into Canadian data that stands 2 m higher.
+        coast = f"{scratch}/coast.tif"
+        gdal.Translate(coast, str(tile(COAST, folder)), projWin=[-123, 48.98, -122, 48])
+        coasts = {"out_dir": scratch, "size": 480, "sea_level": 2, **options}  # the bays stand up to 1.9 m above zero
+        done = geoglyph.render_all(coast, STYLES, legend_image=True, **coasts)
+        done += geoglyph.render_all(coast, ["shaded-relief"], ramps=RAMPS, **coasts)
+        small = {"out_dir": scratch, "size": 360, **options}
+        valley, lake = tile(VALLEY, folder), tile(LAKE, folder)
+        done += geoglyph.render_all(valley, ["shaded-relief-fixed", "shaded-relief-bathy"], name="valley", **small)
+        done.append(geoglyph.render(lake, "shaded-relief-fixed", name="lake", **small))
+        own = {"water_mask": lake, "water_range": (-72.5, -72.4)}
+        done.append(geoglyph.render(lake, "shaded-relief-fixed", name="lake_own-water", **own, **small))
+        islands = f"{scratch}/islands.tif"
+        gdal.Translate(islands, str(tile(ISLANDS, folder)), projWin=[-161.5, 23.5, -153.5, 17.5])
+        done.append(geoglyph.render(islands, "shaded-relief", name="deep", **small))
+        done.append(geoglyph.render(tile(BAY, folder), "shaded-relief", name="bay", **small))
+        pictures = {IMAGES / drawn.image.name: drawn.image for drawn in done}
+        for style in ("shaded-relief", "slope", "aspect"):
+            pictures[IMAGES / f"legend_{style}.png"] = Path(scratch) / f"coast_{style}_legend.png"
+        for target, picture in pictures.items():
+            shutil.copy(picture, target)
+    return list(pictures)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--tiles", type=Path, help="folder with the USGS tiles, or for them")
+    args = parser.parse_args()
+    gdal.UseExceptions()
+    done = draw_ramps()
+    if args.tiles:
+        done += draw(args.tiles)
+    else:
+        with tempfile.TemporaryDirectory() as folder:
+            done += draw(Path(folder))
+    print("Wrote", ", ".join(sorted(file.name for file in done)))
+    for file in set(IMAGES.rglob("*.*")) - set(done):  # of styles and ramps that are gone
+        print("Removed", file.name)
+        file.unlink()
+
+
+if __name__ == "__main__":
+    main()

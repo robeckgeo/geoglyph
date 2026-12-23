@@ -1,0 +1,68 @@
+{# The balloon of one layer. Plain tables with colors on the cells: every globe and browser draws those alike. #}
+{% macro banner() %}
+{% if marking %}
+<div style="background-color:{{ marking.color }};color:{{ marking.ink }};font-weight:bold;font-size:12px;text-align:center;padding:3px">{{ marking.text }}</div>
+{% endif %}
+{% endmacro %}
+<div style="width:280px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#222222">
+{{ banner() }}
+<div style="font-size:15px;font-weight:bold;color:#0D2F4B;margin:8px 0 2px 0;word-wrap:break-word">{{ name }}</div>
+<div style="font-weight:bold;margin-bottom:4px">{{ title }}</div>
+{% if description %}
+<div style="margin-bottom:8px">{{ description }}</div>
+{% endif %}
+{% for key, value in info %}
+<div style="margin-bottom:3px"><b>{{ key }}:</b> {{ value }}</div>
+{% endfor %}
+{% if legend.title %}
+<div style="font-weight:bold;margin:10px 0 4px 0">{{ legend.title }}</div>
+{% endif %}
+{% if legend.bar %}
+<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px">
+{% for cell in legend.bar %}
+<tr><td bgcolor="{{ cell.color }}" style="width:28px;height:{{ cell_height }}px;line-height:{{ cell_height }}px;font-size:1px;border-left:1px solid #999999;border-right:1px solid #999999{% if loop.first %};border-top:1px solid #999999{% endif %}{% if loop.last %};border-bottom:1px solid #999999{% endif %}">&nbsp;</td>
+{%- if loop.index0 % legend.step == 0 %}
+<td rowspan="{{ legend.step if not loop.last else 1 }}" valign="top" style="padding-left:6px;line-height:11px">{{ cell.label }}</td>
+{%- endif %}
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if legend.compass %}
+<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:11px;text-align:center">
+{% for row in legend.compass | batch(3) %}
+{% set outer = loop.index0 %}
+<tr>
+{%- for color in row %}
+<td{% if color %} bgcolor="{{ color }}"{% endif %} style="width:44px;height:26px;border:1px solid #FFFFFF;font-weight:bold;color:{{ ink(color) }}">{{ letters[3 * outer + loop.index0] or "level" }}</td>
+{%- endfor %}
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if legend.entries %}
+<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate;border-spacing:0 3px;font-size:11px;margin-top:4px">
+{% for entry in legend.entries %}
+<tr><td{% if entry.color %} bgcolor="{{ entry.color }}"{% endif %} style="width:28px;height:13px;border:1px solid #999999;font-size:1px">&nbsp;</td>
+<td style="padding-left:6px">{{ entry.name }}{% if not entry.color %} (clear){% endif %}</td>
+<td align="right" style="padding-left:12px;color:#555555;white-space:nowrap">{{ entry.percent }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if legend.note %}
+<div style="margin-top:4px">{{ legend.note }}</div>
+{% endif %}
+<table cellspacing="0" cellpadding="3" border="0" style="border-collapse:collapse;font-size:11px;width:100%;margin:12px 0 8px 0">
+<tr bgcolor="#0D2F4B" style="color:#FFFFFF"><th align="left">Raster</th><th align="right">Source</th><th align="right">Picture</th></tr>
+{% for label, source, picture in facts %}
+<tr{% if loop.index0 % 2 %} bgcolor="#F2F2F2"{% endif %}><td>{{ label }}</td>
+{%- if picture is none %}
+<td colspan="2" align="right">{{ source }}</td>
+{%- else %}
+<td align="right">{{ source }}</td><td align="right">{{ picture }}</td>
+{%- endif %}
+</tr>
+{% endfor %}
+</table>
+{{ banner() }}
+</div>

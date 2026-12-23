@@ -1,0 +1,7 @@
+# sea
+# Depth of shallow water, 50 m to the surface, in meters. The bottom is dark.
+# COLOR_MODEL = RGB
+-50	0/38/115	-25	0/94/217
+-25	0/94/217	0	170/218/255
+B	0/38/115
+F	170/218/255

@@ -1,0 +1,9 @@
+# Depth of the ocean, from light blue to violet. The default for the sea. In meters.
+# Light enough to show the shading of the sea floor. Half of the colors lie above 2,500 m.
+-11000 89 80 143
+-6000 97 114 184
+-4000 100 140 207
+-2500 107 163 222
+-1000 125 186 235
+-200 147 204 242
+0 170 218 255

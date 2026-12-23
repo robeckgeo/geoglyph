@@ -1,0 +1,190 @@
+"""The KML beside a picture: where it goes on the globe, and a balloon with its legend and details."""
+
+from __future__ import annotations
+
+import os
+import zipfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from urllib.parse import quote
+
+import jinja2
+
+from .color import parse_color
+from .grid import KmlBox
+from .legend import COMPASS_LETTERS, Legend
+
+#: Banner colors of U.S. classification markings, by the words a marking starts with.
+BANNERS = (
+    ("TOP SECRET//SCI", "#FCE83A"),
+    ("TOP SECRET", "#FF8C00"),
+    ("SECRET", "#C8102E"),
+    ("CONFIDENTIAL", "#0033A0"),
+    ("CUI", "#502B85"),
+    ("CONTROLLED UNCLASSIFIED", "#502B85"),
+    ("UNCLASSIFIED", "#007A33"),
+)
+
+
+@dataclass(frozen=True)
+class Marking:
+    """A classification marking and the color of its banner."""
+
+    text: str
+    color: str
+    ink: str
+
+
+@dataclass(frozen=True)
+class Layer:
+    """A picture as a KML shows it.
+
+    Attributes:
+        name: Its name in the list of places.
+        image: The picture file.
+        box: Its place on the globe.
+        balloon: HTML of its balloon.
+        distance: How far away the viewer stands, in meters.
+    """
+
+    name: str
+    image: Path
+    box: KmlBox
+    balloon: str
+    distance: float
+
+    @property
+    def longitude(self) -> float:
+        return (self.box.east + self.box.west) / 2
+
+    @property
+    def latitude(self) -> float:
+        return (self.box.north + self.box.south) / 2
+
+
+@dataclass
+class Folder:
+    """A folder of layers and further folders.
+
+    Attributes:
+        name: Its name.
+        layers: Pictures directly in it.
+        folders: Folders in it.
+        one_at_a_time: Its layers cover the same ground, so only one shows at a time.
+    """
+
+    name: str
+    layers: list[Layer] = field(default_factory=list)
+    folders: list[Folder] = field(default_factory=list)
+    one_at_a_time: bool = False
+
+
+@cache
+def _templates() -> jinja2.Environment:
+    return jinja2.Environment(
+        loader=jinja2.FileSystemLoader(Path(__file__).parent / "templates"),
+        autoescape=True,
+        trim_blocks=True,
+        lstrip_blocks=True,
+        undefined=jinja2.StrictUndefined,
+    )
+
+
+def marking_for(text: str | None) -> Marking | None:
+    """The banner for a marking. None, and never "UNCLASSIFIED", if the caller gives none."""
+    if not text or not text.strip():
+        return None
+    text = " ".join(text.split())
+    color = next((c for words, c in BANNERS if text.upper().startswith(words)), "#444444")
+    return Marking(text, color, _ink(color))
+
+
+def balloon(
+    name: str,
+    title: str,
+    description: str,
+    legend: Legend,
+    facts: Sequence[tuple[str, str, str | None]],
+    info: Mapping[str, object] | None = None,
+) -> str:
+    """The HTML of a balloon.
+
+    Args:
+        name: The raster.
+        title: What the picture shows.
+        description: A sentence or two about it.
+        legend: Its legend.
+        facts: Rows of (label, source, picture), or (label, value, None) for one that spans both.
+        info: Lines to show above the legend. "classification" becomes a banner instead.
+    """
+    rows = {str(key): str(value) for key, value in (info or {}).items() if str(value).strip()}
+    marking = next((value for key, value in rows.items() if key.lower() == "classification"), None)
+    return _filled(
+        "balloon.html.j2",
+        name=name,
+        title=title,
+        description=description,
+        legend=legend,
+        facts=facts,
+        info=[(key, value) for key, value in rows.items() if key.lower() != "classification"],
+        marking=marking_for(marking),
+        cell_height=max(5, round(12 / legend.step)) if legend.bar else 0,
+        letters=COMPASS_LETTERS,
+        ink=_ink,
+    )
+
+
+def overlay_kml(layer: Layer, folder: Path) -> str:
+    """The KML of one picture. Its file is meant to lie in `folder`."""
+    return _filled("overlay.kml.j2", name=layer.name, layer=_view(layer, folder), tree=None)
+
+
+def tree_kml(name: str, tree: Folder, folder: Path) -> str:
+    """One KML with every picture of a collection, in folders."""
+
+    def views(node: Folder) -> dict:
+        return {
+            "name": node.name,
+            "layers": [_view(layer, folder) for layer in node.layers],
+            "folders": [views(child) for child in node.folders],
+            "one_at_a_time": node.one_at_a_time,
+        }
+
+    return _filled("overlay.kml.j2", name=name, layer=None, tree=views(tree))
+
+
+def write_kmz(path: Path, kml: str, images: Sequence[Path], folder: Path) -> None:
+    """Packs a KML and its pictures into one file."""
+    part = path.with_name(f".{path.name}.part")
+    try:
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("doc.kml", kml)
+            for image in images:
+                archive.write(image, Path(os.path.relpath(image, folder)).as_posix(), zipfile.ZIP_STORED)
+        os.replace(part, path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def _filled(template: str, **values) -> str:
+    """A template with its values, without the blank lines that its tags leave behind."""
+    text = _templates().get_template(template).render(**values)
+    return "\n".join(line for line in text.splitlines() if line.strip()) + "\n"
+
+
+def _view(layer: Layer, folder: Path) -> dict:
+    href = Path(os.path.relpath(layer.image, folder)).as_posix()
+    for sign in "%#?":  # they mean something in a link. The rest stays plain: GDAL would look for a "%20" on disk
+        href = href.replace(sign, quote(sign))
+    keys = ("name", "box", "balloon", "distance", "longitude", "latitude")
+    return {key: getattr(layer, key) for key in keys} | {"href": href}
+
+
+def _ink(color: str) -> str:
+    """Black or white, whichever reads better on a color."""
+    if not color:
+        return "#222222"
+    r, g, b, _ = parse_color(color)
+    return "#000000" if 0.299 * r + 0.587 * g + 0.114 * b > 140 else "#FFFFFF"

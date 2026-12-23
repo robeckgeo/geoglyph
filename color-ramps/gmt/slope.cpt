@@ -1,0 +1,9 @@
+# slope
+# Slope in degrees. White, then RdYlGn from ColorBrewer 2.0 by Cynthia Brewer (Apache License 2.0).
+# COLOR_MODEL = RGB
+0	255/255/255	10	26/150/65
+10	26/150/65	20	255/255/192
+20	255/255/192	30	253/174/97
+30	253/174/97	40	215/25/28
+B	255/255/255
+F	215/25/28

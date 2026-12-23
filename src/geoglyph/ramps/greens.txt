@@ -1,0 +1,10 @@
+# Near white to dark green. Greens from ColorBrewer 2.0 by Cynthia Brewer (Apache License 2.0).
+0% 247 252 245
+12.5% 229 245 224
+25% 199 233 192
+37.5% 161 217 155
+50% 116 196 118
+62.5% 65 171 93
+75% 35 139 69
+87.5% 0 109 44
+100% 0 68 27

@@ -1,0 +1,66 @@
+# The layers of the Copernicus DEM (GLO-30, GLO-90 and EEA-10).
+# Codes and names: Copernicus DEM Product Handbook 5.0 (2022), tables 6 to 8.
+# Colors: the palettes inside the quicklook images delivered with the product. Those stop at code 12 of the
+# filling mask, so the Norway and Spain models get colors that stand apart from the rest.
+
+[copernicus-wbm]
+title = "Water body mask"
+description = "Water that was flattened in the elevation model."
+match = ["Copernicus_DSM_*_WBM*"]
+transparent = [0]
+classes = [
+  [0, "No water", "#FFFFFF"],
+  [1, "Ocean", "#0000D2"],
+  [2, "Lake", "#1E96FF"],
+  [3, "River", "#00FFFF"],
+]
+
+[copernicus-edm]
+title = "Editing mask"
+description = "The last edit made to each height."
+match = ["Copernicus_DSM_*_EDM*"]
+transparent = [0]
+classes = [
+  [0, "Void (no data)", "#FFFFFF"],
+  [1, "Not edited", "#C8C8C8"],
+  [2, "Infill of external elevation data", "#646464"],
+  [3, "Interpolated", "#00FF00"],
+  [4, "Smoothed", "#FFD700"],
+  [5, "Airport editing", "#FF7800"],
+  [6, "Raised negative elevation", "#8C4614"],
+  [7, "Flattened", "#FF64B4"],
+  [8, "Ocean", "#0000D2"],
+  [9, "Lake", "#1E96FF"],
+  [10, "River", "#00FFFF"],
+  [11, "Shoreline", "#FF0000"],
+  [12, "Morphed (set by hand)", "#9600D2"],
+  [13, "Shifted", "#FFFF64"],
+]
+
+[copernicus-flm]
+title = "Filling mask"
+description = "Where each height comes from."
+match = ["Copernicus_DSM_*_FLM*"]
+transparent = [0]
+classes = [
+  [0, "Void (no data)", "#FFFFFF"],
+  [1, "Edited (except filled)", "#00FF00"],
+  [2, "Not edited, not filled", "#006400"],
+  [3, "ASTER", "#FFD700"],
+  [4, "SRTM90", "#FF0000"],
+  [5, "SRTM30", "#FF7800"],
+  [6, "GMTED2010", "#8C4614"],
+  [7, "SRTM30plus", "#FF64B4"],
+  [8, "TerraSAR-X radargrammetric DEM", "#FF1496"],
+  [9, "AW3D30", "#9600D2"],
+  [100, "Norway DEM", "#55EEBB"],
+  [101, "DSM05 Spain", "#AA88FF"],
+  [102, "Norway DEM v2", "#338844"],
+]
+
+[copernicus-hem]
+title = "Height error"
+description = "Random error of each height, as one standard deviation. Edited heights have none."
+match = ["Copernicus_DSM_*_HEM*"]
+ramp = [[0, "#006400"], [1.5, "#60A100"], [2.5, "#B2D200"], [3.5, "#FEEF00"], [5, "#FF0000"]]
+unit = "m"

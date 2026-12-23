@@ -1,0 +1,8 @@
+# Heights above ground in meters. Greens from ColorBrewer 2.0 by Cynthia Brewer (Apache License 2.0).
+0 199 233 192
+5 161 217 155
+10 116 196 118
+20 65 171 93
+30 35 139 69
+40 0 109 44
+60 0 68 27

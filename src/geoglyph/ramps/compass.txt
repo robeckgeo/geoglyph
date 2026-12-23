@@ -1,0 +1,11 @@
+# Closes in a circle, for directions and phases. The colors of the aspect style, blended.
+# After Brewer and Marlow, Color representation of aspect and slope simultaneously, 1993.
+0% 132 214 0
+12.5% 0 171 68
+25% 0 104 192
+37.5% 108 0 163
+50% 202 0 156
+62.5% 255 85 104
+75% 255 171 71
+87.5% 244 250 0
+100% 132 214 0
